@@ -1,0 +1,2 @@
+{"timestamp": "2026-06-13T16:07:16.417250", "event": "compress", "original_count": 49, "compressed_count": 6, "savings_percent": 87.8, "backup_file": "/var/minis/shared/backups/history_backup_20260613_160716.json"}
+{"timestamp": "2026-06-13T16:14:55.346426", "event": "compress", "original_count": 53, "compressed_count": 6, "savings_percent": 88.7, "backup_file": "/var/minis/shared/backups/history_backup_20260613_161455.json"}

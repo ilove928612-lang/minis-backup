@@ -1,0 +1,32 @@
+{
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是一个有帮助的助手。"
+    },
+    {
+      "role": "assistant",
+      "content": "需要大量数据、黑箱难解释、容易受偏见影响、对分布外数据差。不是所有问题都适合ML。"
+    },
+    {
+      "role": "user",
+      "content": "未来趋势是什么？"
+    },
+    {
+      "role": "assistant",
+      "content": "1.更小的模型更聪明 2.多模态融合 3.Agent自主决策 4.可解释性AI 5.边缘计算部署。"
+    },
+    {
+      "role": "user",
+      "content": "能推荐学习资源吗？"
+    },
+    {
+      "role": "assistant",
+      "content": "入门：吴恩达Coursera课程、《Hands-On ML》。进阶：fast.ai、PyTorch官方教程。实战：Kaggle竞赛、HuggingFace模型。"
+    }
+  ],
+  "_metadata": {
+    "last_updated": "2026-06-13T16:14:55.344922",
+    "message_count": 6
+  }
+}

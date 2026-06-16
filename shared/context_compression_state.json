@@ -1,0 +1,20 @@
+{
+  "total_compressions": 2,
+  "last_compressed": "2026-06-13T16:14:55.345433",
+  "original_total_messages": 53,
+  "compressed_total_messages": 6,
+  "history": [
+    {
+      "time": "2026-06-13T16:07:16.416657",
+      "original": 49,
+      "compressed": 6,
+      "savings_percent": 87.8
+    },
+    {
+      "time": "2026-06-13T16:14:55.345439",
+      "original": 53,
+      "compressed": 6,
+      "savings_percent": 88.7
+    }
+  ]
+}

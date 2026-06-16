@@ -1,0 +1,36 @@
+# 备份文件
+*.tar.gz
+*.tar
+*.partaa
+*.partab
+minis-backup-*
+minis-push/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 嵌套 .git 目录（这些是外部技能仓库，不应包含）
+skills/*/.git/
+
+# 临时文件
+*~
+*.swp
+*.tmp
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 环境/密钥文件
+memory/env_*.sh
+
+# 浏览器缓存
+browser/
+
+# 大附件缓存
+attachments/uploads/
+offloads/
+
+# 技能中的 node_modules
+skills/*/node_modules/
+skills/*/*/node_modules/
