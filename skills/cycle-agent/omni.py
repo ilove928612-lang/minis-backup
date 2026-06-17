@@ -19,6 +19,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py generate <项目目录> [shot|A|B|C|all]
   python3 omni.py gen-image <prompt>
   python3 omni.py gen-video <prompt>
+  python3 omni.py exsearch <关键词>
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -1979,6 +1980,90 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
         if Path(tmp.name).exists(): Path(tmp.name).unlink()
 
 
+
+def cmd_exsearch(args):
+    """搜索 external/INDEX.json — 快速查看 51 个外部 prompt 文件"""
+    if args and args[0] in ('--help', '-h'):
+        print('用法: omni.py exsearch <关键词> [--phase N] [--top N]')
+        print('搜索 external 参考文件库 (51 个 agent prompt)。')
+        print('例:')
+        print('  exsearch "debug bug review"')
+        print('  exsearch "security audit" --phase 4')
+        print('  exsearch "design" --top 10')
+        return
+    idx_path = ROOT / 'external' / 'INDEX.json'
+    if not idx_path.exists():
+        print('INDEX.json not found, run build-index.py first')
+        return
+    idx = json.loads(idx_path.read_text(encoding='utf-8'))
+    entries = idx.get('entries', [])
+    
+    # Parse --phase and --top
+    filter_phase = None
+    top_n = 8
+    clean_args = []
+    i = 0
+    while i < len(args):
+        if args[i] == '--phase' and i + 1 < len(args):
+            filter_phase = int(args[i+1]); i += 2; continue
+        if args[i] == '--top' and i + 1 < len(args):
+            top_n = min(max(int(args[i+1]), 1), 25); i += 2; continue
+        clean_args.append(args[i]); i += 1
+    
+    query = ' '.join(clean_args).lower()
+    keywords = [w for w in query.split() if len(w) >= 2]
+    
+    if not keywords:
+        # No query: show all files, optional phase filter
+        phase_names = {1:'诊断',2:'设计',3:'编码',4:'审核',5:'验证',6:'调试',7:'优化',8:'知识库'}
+        shown = [e for e in entries if filter_phase is None or filter_phase in e.get('phases', [])]
+        shown = shown[:top_n]
+        print(f'📚 external 文件 ({len(entries)} 总)')
+        if filter_phase:
+            print(f'   筛选 Phase {filter_phase}-{phase_names.get(filter_phase,"")}: {len(shown)} 个')
+        else:
+            print(f'   显示 {len(shown)}/{len(entries)} 个 (不加参数搜索全部)')
+        print()
+        for e in shown:
+            phases = ','.join(f'P{p}' for p in e['phases']) if e['phases'] else '未分类'
+            size_kb = e['size'] // 1024
+            kw = ' '.join(e.get('keywords', [])[:5])
+            print(f'  [{phases:8s}] {e["file"]:50s} ({size_kb}KB)')
+            print(f'          → {kw}')
+            summary = e.get('summary', '')[:100]
+            if summary:
+                print(f'          {summary}')
+            print()
+        print(f'提示: omni.py search "<关键词>" 双路搜索知识库+external')
+        return
+    
+    # Search with keywords
+    scored = []
+    for e in entries:
+        haystack = (e['file'] + ' ' + ' '.join(e.get('keywords', [])) + ' ' + e.get('summary', '')).lower()
+        score = sum(1 for kw in keywords if kw in haystack)
+        if score > 0 and (filter_phase is None or filter_phase in e.get('phases', [])):
+            scored.append((score, e))
+    scored.sort(key=lambda x: -x[0])
+    scored = scored[:top_n]
+    
+    if not scored:
+        print(f'未找到匹配 "{query}" 的文件。')
+        print(f'提示: 用 exsearch (不加参数) 浏览全部，或减小关键词范围。')
+        return
+    
+    print(f'📚 external 搜索结果: {len(scored)} 个匹配 "{query}"')
+    print()
+    for score, e in scored:
+        phases = ','.join(f'P{p}' for p in e['phases']) if e['phases'] else '未分类'
+        size_kb = e['size'] // 1024
+        print(f'  [{phases:8s}] {e["file"]:50s} (score:{score}, {size_kb}KB)')
+        summary = e.get('summary', '')[:150]
+        if summary:
+            print(f'          {summary}')
+        print()
+
+
 def cmd_gen_video(args):
     """生成短视频 (Agnes video API)。"""
     if not args or args[0] in ('--help', '-h'):
@@ -2190,6 +2275,7 @@ def main():
     elif cmd == 'generate': cmd_generate(args)
     elif cmd == 'gen-image': cmd_gen_image(args)
     elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args)
+    elif cmd == 'exsearch': cmd_exsearch(args)
     else:
         print(__doc__)
 
