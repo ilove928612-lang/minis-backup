@@ -58,7 +58,7 @@ def load_index():
             raise SystemExit(r.stdout + r.stderr)
     return json.loads(INDEX.read_text(encoding='utf-8'))
 
-def cmd_status():
+def cmd_status_impl():
     r = sh('python3 healthcheck.py')
     print(r.stdout or r.stderr)
 
@@ -71,8 +71,10 @@ def cmd_scan():
         print(r.stdout + r.stderr)
 
 def cmd_search(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py search <关键词>')
+        print('双路搜索: 知识库 + external 参考文件。')
+        print('例: search "debug bug" / search "review code"')
         return
     r = subprocess.run(['python3', 'kb-retrieve.py', 'search', *args], cwd=str(ROOT), text=True, capture_output=True, timeout=60)
     print(r.stdout or r.stderr)
@@ -96,6 +98,14 @@ def detect_domain(text):
     return best[1] if best else None
 
 def cmd_domains(args):
+    if args and args[0] in ('--help', '-h'):
+        print('用法: omni.py domains [需求]')
+        print('列出或匹配能力域模板。')
+        print('例:')
+        print('  domains                         # 列出全部')
+        print('  domains "帮我分析 CSV 数据"       # 匹配')
+        return
+    
     domains = load_domains()
     if args:
         d = detect_domain(' '.join(args))
@@ -114,7 +124,14 @@ def cmd_domains(args):
 
 
 def cmd_template(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py template <domain|需求>')
+        print('打印能力域模板内容。可用: security/data/creative/film/research/documentation')
+        print('例:')
+        print('  template security')
+        print('  template data')
+        print('  template "帮我设计海报"')
+        return
         print('用法: omni.py template <security|data|creative|需求>')
         return
     query = ' '.join(args)
@@ -172,7 +189,13 @@ def assets_for_phase(phase, limit=8):
     return rows[:limit]
 
 def cmd_phase(args):
-    if not args or not args[0].isdigit():
+    if not args or args[0] in ('--help', '-h') or not args[0].isdigit():
+        print('用法: omni.py phase <1-8>')
+        print('查看某个 Phase 的所有参考资产。')
+        print('阶段: 1诊断 2设计 3编码 4审核 5验证 6调试 7优化 8知识库')
+        print('例:')
+        print('  phase 4')
+        return
         print('用法: omni.py phase <1-8>')
         return
     p = int(args[0])
@@ -182,7 +205,13 @@ def cmd_phase(args):
         print(f"- external/{e['file']} ({e['size']//1024}KB) — {e.get('summary','')[:120]}")
 
 def cmd_route(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py route <需求>')
+        print('根据用户需求自动路由到合适的 Phase 和能力域。')
+        print('例:')
+        print('  route "帮我分析 CSV 数据"')
+        print('  route "审查这个项目的代码质量"')
+        return
         print('用法: omni.py route <用户需求>')
         return
     text = ' '.join(args)
@@ -316,7 +345,13 @@ def make_run_plan(text):
     return '\n'.join(lines)
 
 def cmd_run(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py run <需求>')
+        print('生成能力域专用执行计划，保存到 workspace/omni-runs/')
+        print('例:')
+        print('  run "帮我分析 CSV 数据并画图"')
+        print('  run "审计这个项目有没有安全漏洞"')
+        return
         print('用法: omni.py run <用户需求>')
         return
     text = ' '.join(args)
@@ -483,7 +518,13 @@ def inspect_project(root, ptype='auto'):
     return '\n'.join(lines)
 
 def cmd_inspect(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
+        print('审查项目目录结构、识别问题、给出修复建议。')
+        print('例:')
+        print('  inspect /var/minis/skills/cycle-agent')
+        print('  inspect /var/minis/skills/cycle-agent --type python')
+        return
         print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
         return
     raw = args[0]
@@ -578,7 +619,14 @@ def scaffold_files(domain_id, title):
     return common
 
 def cmd_scaffold(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py scaffold <domain|需求> <项目名>')
+        print('创建能力域工作区。支持 6 个能力域:')
+        print('  data / security / creative / film / research / documentation')
+        print('例:')
+        print('  scaffold data 销售数据分析')
+        print('  scaffold film "30秒短视频"')
+        return
         print('用法: omni.py scaffold <domain|需求> <项目名>')
         print('例: omni.py scaffold data 销售数据分析')
         return
@@ -1257,7 +1305,13 @@ def find_data_file(root):
     return candidates[0] if candidates else None
 
 def cmd_exec(args):
-    if not args:
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py exec <项目目录>')
+        print('执行 scaffold 项目: 数据分析/安全扫描/文档生成/研究分析/创意出图')
+        print('例:')
+        print('  exec /var/minis/workspace/omni-projects/销售数据分析')
+        print('  在项目目录内: exec .')
+        return
         print('用法: omni.py exec <项目目录>')
         return
     root = safe_project_path(args[0])
@@ -1433,6 +1487,11 @@ def project_status(root):
     return status
 
 def cmd_projects(args):
+    if args and args[0] in ('--help', '-h'):
+        print('用法: omni.py projects')
+        print('查看所有 scaffold 项目状态总览，含 gen/video/report/chart 列。')
+        return
+    
     root = Path('/var/minis/workspace/omni-projects')
     if not root.exists():
         print('还没有 omni-projects。先运行: omni.py scaffold <domain|需求> <项目名>')
@@ -2115,7 +2174,7 @@ def shell_quote(s):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'help'
     args = sys.argv[2:]
-    if cmd == 'status': cmd_status()
+    if cmd == 'status': cmd_status_impl()
     elif cmd == 'scan': cmd_scan()
     elif cmd == 'search': cmd_search(args)
     elif cmd == 'phase': cmd_phase(args)
