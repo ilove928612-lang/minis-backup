@@ -1516,11 +1516,24 @@ def cmd_generate(args):
     dry_run = '--dry-run' in args
     if dry_run:
         args = [a for a in args if a != '--dry-run']
+    gen_model = None
+    clean_gen_args = []
+    gi = 0
+    while gi < len(args):
+        if args[gi] in ('--model', '-m') and gi + 1 < len(args):
+            gen_model = args[gi+1]; gi += 2; continue
+        clean_gen_args.append(args[gi]); gi += 1
+    args = clean_gen_args
     project = safe_project_path(args[0])
     domain_id = detect_scaffold_domain(project)
     if domain_id not in ('creative', 'film'):
         print('当前只支持 creative（创意设计）和 film（影视创作）项目出图。')
         return
+    if gen_model:
+        if 'video' in gen_model.lower():
+            domain_id = 'film'
+        else:
+            domain_id = 'creative'
     prompts = extract_prompts(project)
     # 如果 prompts.md 不存在，从 brief.md 自动生成
     if not prompts and domain_id == 'creative':
@@ -1577,6 +1590,9 @@ def cmd_generate(args):
     results = []
     is_video = domain_id == 'film'
     ext = '.mp4' if is_video else '.png'
+    if gen_model and 'video' in gen_model.lower():
+        is_video = True
+        ext = '.mp4'
     for i in indices:
         label = labels[i]
         out_path = attach / f'{slug}-{label}{ext}'
@@ -1612,8 +1628,11 @@ def cmd_generate(args):
             out_lines.append(f'## {label}')
             out_lines.append('- 生成失败（见上方错误）')
     gen_path = outputs / 'generation.md'
-    gen_path.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
-    print(f'\n✅ 结果已写入: {gen_path}')
+    if not dry_run:
+        gen_path.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
+        print(f'\n✅ 结果已写入: {gen_path}')
+    else:
+        print(f'\n  [--dry-run 模式，未写入文件]')
 
 def cmd_gen_image(args):
     """直接根据 prompt 生图。支持 --style / --enhance / --count / --size / --project"""
@@ -1879,6 +1898,9 @@ def cmd_gen_video(args):
         print('  --duration S      时长秒数 (num_frames/frame_rate)')
         print('  --dry-run         只看最终 prompt，不调 API')
         print('  --model NAME       视频模型 (默认 agnes-video-v2.0)')
+        print('  --frames N         帧数 (默认 24)')
+        print('  --fps N            帧率 (默认 12)')
+        print('  --size WxH         分辨率 (默认 512x512)')
         print('  视频参数: 默认 24帧/12fps/512x512，约 2 秒')
         print('例:')
         print('  gen-video "A cat playing"')
@@ -1887,6 +1909,10 @@ def cmd_gen_video(args):
     count = 1
     duration = 2.0
     video_model = 'agnes-video-v2.0'
+    video_frames = 24
+    video_fps = 12
+    video_width = 512
+    video_height = 512
     dry_run = False
     clean_args = []
     i = 0
@@ -1894,8 +1920,19 @@ def cmd_gen_video(args):
         if args[i] in ('--count', '-n') and i + 1 < len(args):
             try: count = min(max(int(args[i+1]), 1), 3); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--size', '-s') and i + 1 < len(args):
+            s = args[i+1]
+            if re.match(r'^\d+x\d+$', s):
+                video_width, video_height = s.split('x'); video_width = int(video_width); video_height = int(video_height)
+            i += 2; continue
         if args[i] in ('--model', '-m') and i + 1 < len(args):
             video_model = args[i+1]; i += 2; continue
+        if args[i] in ('--frames',) and i + 1 < len(args):
+            try: video_frames = max(int(args[i+1]), 4); i += 2; continue
+            except ValueError: pass
+        if args[i] in ('--fps',) and i + 1 < len(args):
+            try: video_fps = max(int(args[i+1]), 1); i += 2; continue
+            except ValueError: pass
         if args[i] in ('--duration', '-d') and i + 1 < len(args):
             try: duration = max(float(args[i+1]), 0.5); i += 2; continue
             except ValueError: pass
@@ -1903,7 +1940,10 @@ def cmd_gen_video(args):
             dry_run = True; i += 1; continue
         clean_args.append(args[i]); i += 1
     prompt = ' '.join(clean_args)
-    num_frames = int(duration * 12)
+    if video_frames != 24:
+        num_frames = video_frames
+    else:
+        num_frames = int(duration * video_fps)
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-video'
@@ -1917,7 +1957,7 @@ def cmd_gen_video(args):
             print(f'  最终 prompt ({len(prompt)}字): {prompt[:80]}...')
             print(f'  [--dry-run 模式，跳过 API 调用]')
             return
-        path, err = gen_video(prompt, out_path, num_frames=num_frames, model=video_model)
+        path, err = gen_video(prompt, out_path, num_frames=video_frames, frame_rate=video_fps, width=video_width, height=video_height, model=video_model)
         if path:
             results.append(path)
             sz = path.stat().st_size
