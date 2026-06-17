@@ -1601,11 +1601,13 @@ def cmd_gen_image(args):
         print('  --size WxH        自定义尺寸 (如 1920x1080)')
         print('  --enhance          扩写/优化 prompt (中英文均适用)')
         print('  --no-enhance       跳过自动扩写')
-        print('  --project <目录>   同步到项目 outputs/')
+        print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
+        print('  --project <目录>   输出同步到项目目录')
         print('例:')
         print('  gen-image "一只柯基"')
         print('  gen-image "cyberpunk city" --style cyberpunk --count 3')
-        print('  gen-image "cat" --enhance')
+        print('  gen-image --project 产品海报设计 --select 1')
+        print('  gen-image --project 产品海报设计 --select 2 --no-enhance')
         return
     if args[0] == '--list-styles':
         STYLE_MAP_PRINT = {
@@ -1630,6 +1632,7 @@ def cmd_gen_image(args):
     count = 1
     size = '1024x768'
     project_dir = None
+    select_idx = None
     no_enhance = False
     force_enhance = False
     style_name = None
@@ -1648,6 +1651,9 @@ def cmd_gen_image(args):
             style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--select', '-sel') and i + 1 < len(args):
+            try: select_idx = max(int(args[i+1]), 1); i += 2; continue
+            except ValueError: pass
         if args[i] in ('--enhance', '-e'):
             no_enhance = False; force_enhance = True; i += 1; continue
         if args[i] in ('--no-enhance', '--raw'):
@@ -1660,6 +1666,21 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
+    # --select N: 从项目 prompts.md 提取第 N 个 prompt
+    if select_idx is not None:
+        if not project_dir:
+            print('  --select 需要 --project 指定项目目录')
+            return
+        prompts_text = extract_prompts(proj)
+        if not prompts_text:
+            print('  项目 prompts.md 中未找到 prompt 代码块')
+            return
+        if select_idx < 1 or select_idx > len(prompts_text):
+            print(f'  索引 {select_idx} 超出范围 (1-{len(prompts_text)})')
+            return
+        prompt = prompts_text[select_idx - 1]
+        slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', proj.name)[:40].strip('-') or 'project-prompt'
+        print(f'  📄 从项目 {proj.name} 选择 prompt #{select_idx}: {prompt[:60]}...')
     def _enhance_local(pr):
         return llm_enhance_prompt(pr)
 
@@ -1667,7 +1688,7 @@ def cmd_gen_image(args):
     if not no_enhance and (has_chinese or force_enhance):
         reason = '检测到中文' if has_chinese else '--enhance 参数'
         print(f'📝 {reason}，使用 deepseek-v4-flash 扩写 prompt...')
-        enhanced = _enhance(prompt)
+        enhanced = _enhance_local(prompt)
         if enhanced:
             print(f'  ✨ 原始 ({len(prompt)}字): {prompt[:60]}')
             print(f'  ✨ 扩写 ({len(enhanced)}字): {enhanced[:80]}...')
