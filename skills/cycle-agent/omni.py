@@ -1529,7 +1529,8 @@ def cmd_generate(args):
                 f"visual design, {brief.get('style','bold')}, {brief.get('usage','')}, dynamic composition, {brief.get('size','16:9')}, high contrast, striking, professional, no watermark",
                 f"creative artwork, {brief.get('style','experimental')}, {brief.get('usage','')}, artistic composition, {brief.get('size','16:9')}, unique style, high quality, no watermark",
             ]
-            print('📝 从 brief.md 自动生成了 3 个方向 prompt。')
+            print('📝 从 brief.md 自动生成了 3 个方向 prompt。\n  ✨ 正在用 LLM 增强 prompt...')
+            prompts = [llm_enhance_prompt(p) or p for p in prompts]
     if not prompts and domain_id == 'film':
         brief = parse_film_brief(project)
         if brief:
@@ -1543,10 +1544,19 @@ def cmd_generate(args):
                 f"closing shot, {core}, emotional atmosphere, soft lighting, cinematic composition, fade mood, 4k",
                 f"logo title card, {core}, clean minimal, cinematic title design, dramatic background, professional, 4k",
             ]
-            print('📝 从 brief.md 自动生成了 7 镜 prompt。')
+            print('📝 从 brief.md 自动生成了 7 镜 prompt。\n  ✨ 正在用 LLM 增强 prompt...')
+            prompts = [llm_enhance_prompt(p) or p for p in prompts]
     if not prompts:
         print('未提取到 prompt，请先填写 brief.md 后重试。')
         return
+    # 保存增强后的 prompts 到项目文件
+    if domain_id in ('creative', 'film') and prompts:
+        labels = ['A', 'B', 'C'][:len(prompts)] if domain_id == 'creative' else [f'shot-{i+1}' for i in range(len(prompts))]
+        plines = ['# 生图 Prompts\n', f'> 由 Omni-Agent 生成（含 LLM 增强）。\n']
+        for i, p in enumerate(prompts):
+            plines.append(f'\n## {"方向 " + labels[i] if domain_id == "creative" else labels[i]}\n')
+            plines.append('```text\n' + p + '\n```\n')
+        (project / 'prompts.md').write_text(''.join(plines), encoding='utf-8')
     gen_all = len(args) == 1 or any(a.lower() == 'all' for a in args)
     direction = args[1].lower() if len(args) > 1 and not gen_all else None
     if domain_id == 'film':
