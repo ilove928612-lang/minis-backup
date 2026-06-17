@@ -774,67 +774,49 @@ def summarize_project_for_docs(target):
 
 def generate_documentation(summary):
     name = Path(summary['target']).name
+    # 用 LLM 生成文档草稿
+    src_lines = []
+    src_lines.append(f'项目名称: {name}')
+    src_lines.append(f'类型: {summary["kind"]}')
+    src_lines.append(f'文件数: {summary["file_count"]}')
+    src_lines.append(f'入口文件: {", ".join(summary.get("entries", [])) if summary.get("entries") else "未识别"}')
+    src_lines.append(f'测试文件: {", ".join(summary.get("tests", [])) if summary.get("tests") else "无"}')
+    src_lines.append(f'现有文档: {", ".join(summary.get("docs", [])) if summary.get("docs") else "无"}')
+    src_lines.append(f'可推断命令: {", ".join(summary.get("commands", [])) if summary.get("commands") else "无"}')
+    source_summary = '\n'.join(src_lines)
+    llm_prompt = f"""Based on this project summary, generate a README.md document in Chinese. Write clear, professional documentation.
+
+Project info:
+{source_summary}
+
+Output must have these sections (in H2): 概述, 快速开始, 功能, 目录结构, 常用命令, 故障排查, 维护说明.
+Use real paths from the project. Write as if this is the actual README. Use code blocks for commands."""
     lines = []
     lines.append(f'# {name}')
     lines.append('')
-    lines.append('> 由 Omni-Agent 根据项目结构自动生成的文档草稿。请人工复核命令和业务描述。')
-    lines.append('')
-    lines.append('## 概述')
-    lines.append(f'- 类型: `{summary["kind"]}`')
-    lines.append(f'- 文件数: {summary["file_count"]}（跳过 {summary["skipped"]}）')
-    lines.append(f'- 路径: `{summary["target"]}`')
-    lines.append('')
-    lines.append('## 快速开始')
-    if summary['commands']:
-        for cmd in summary['commands']:
-            lines.append(f'```bash\n{cmd}\n```')
+    doc_text = llm_enhance_prompt(llm_prompt)
+    if doc_text and len(doc_text) > 200:
+        lines.append(doc_text)
     else:
-        lines.append('请根据项目入口补充启动命令。')
-    lines.append('')
-    lines.append('## 项目结构')
-    lines.append('### 入口')
-    if summary['entries']:
-        for x in summary['entries']:
-            lines.append(f'- `{x}`')
-    else:
-        lines.append('- 未自动识别入口，请人工补充。')
-    lines.append('')
-    lines.append('### 依赖文件')
-    if summary['deps']:
-        for x in summary['deps']:
-            lines.append(f'- `{x}`')
-    else:
-        lines.append('- 未发现常见依赖文件。')
-    lines.append('')
-    lines.append('### 测试')
-    if summary['tests']:
-        for x in summary['tests']:
-            lines.append(f'- `{x}`')
-    else:
-        lines.append('- 未发现测试文件。')
-    lines.append('')
-    lines.append('### 现有文档')
-    if summary['docs']:
-        for x in summary['docs']:
-            lines.append(f'- `{x}`')
-    else:
-        lines.append('- 未发现 markdown 文档。')
-    lines.append('')
-    lines.append('## 常用命令')
-    if summary['commands']:
-        for cmd in summary['commands']:
-            lines.append(f'- `{cmd}`')
-    else:
-        lines.append('- 待补充。')
-    lines.append('')
-    lines.append('## 故障排查')
-    lines.append('- 路径不存在：确认目标位于 `/var/minis` 或 `/var/minis/mounts`。')
-    lines.append('- 命令失败：先查看依赖文件和运行环境。')
-    lines.append('- 文档与代码不一致：以代码和实际命令输出为准。')
-    lines.append('')
-    lines.append('## 维护说明')
-    lines.append('- 本文档是草稿，不应直接视为最终用户手册。')
-    lines.append('- 发布前请人工补充业务背景、真实示例、版本信息和风险提示。')
+        lines.append('> LLM 生成失败，使用结构化模板。')
+        lines.append('')
+        lines.append(f'## 概述')
+        lines.append(f'- 类型: `{summary["kind"]}`')
+        lines.append(f'- 文件数: {summary["file_count"]}')
+        lines.append(f'- 路径: `{summary["target"]}`')
+        lines.append('')
+        lines.append('## 快速开始')
+        if summary['commands']:
+            for cmd in summary['commands']:
+                lines.append(f'```bash\n{cmd}\n```')
+        lines.append('')
+        lines.append('## 入口')
+        if summary['entries']:
+            for x in summary['entries']:
+                lines.append(f'- `{x}`')
+        lines.append('')
+        lines.append('## 故障排查')
+        lines.append('- 路径不存在：确认目标位于 `/var/minis` 或 `/var/minis/mounts`。')
     return '\n'.join(lines) + '\n'
 
 def write_documentation_outputs(project_root, target):
