@@ -16,7 +16,8 @@ Omni-Agent CLI — 统一入口
   python3 omni.py scaffold <domain|需求> <项目名>
   python3 omni.py exec <项目目录>
   python3 omni.py projects
-  python3 omni.py generate <项目目录> [方向]
+  python3 omni.py generate <项目目录> [shot|A|B|C|all]
+  python3 omni.py gen-image <prompt>
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -1581,6 +1582,27 @@ def cmd_generate(args):
     gen_path = outputs / 'generation.md'
     gen_path.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
     print(f'\n✅ 结果已写入: {gen_path}')
+
+def cmd_gen_image(args):
+    """直接根据 prompt 生图，不依赖项目目录"""
+    if not args:
+        print('用法: omni.py gen-image <prompt>')
+        print('例: omni.py gen-image "A cute cat, digital art, high quality"')
+        return
+    prompt = ' '.join(args)
+    attach = Path('/var/minis/attachments')
+    attach.mkdir(exist_ok=True)
+    slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-image'
+    out_path = attach / f'{slug}.png'
+    print(f'🎨 生成 {out_path.name}...')
+    path, err = gen_image(prompt, out_path, '1024x768')
+    if path:
+        print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
+        print(f'  ![{slug}](minis://attachments/{path.name})')
+    else:
+        print(f'  ❌ {err}')
+
+
 def health_summary():
     r = sh('python3 healthcheck.py')
     text = r.stdout + r.stderr
@@ -1658,6 +1680,7 @@ def main():
     elif cmd == 'exec': cmd_exec(args)
     elif cmd == 'projects': cmd_projects(args)
     elif cmd == 'generate': cmd_generate(args)
+    elif cmd == 'gen-image': cmd_gen_image(args)
     else:
         print(__doc__)
 
