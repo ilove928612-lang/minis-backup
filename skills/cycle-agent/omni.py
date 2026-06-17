@@ -1584,18 +1584,19 @@ def cmd_generate(args):
     print(f'\n✅ 结果已写入: {gen_path}')
 
 def cmd_gen_image(args):
-    """直接根据 prompt 生图。支持 --count N / --size WxH / --project <目录>"""
+    """直接根据 prompt 生图。支持 --style / --count / --size / --project <目录>"""
     if not args:
-        print('用法: omni.py gen-image <prompt> [--count N] [--size WxH] [--project <目录>]')
-        print('例: omni.py gen-image "A cute cat, digital art"')
-        print('     omni.py gen-image "futuristic city" --count 4')
-        print('     omni.py gen-image "产品海报" --size 1920x1080')
-        print('     omni.py gen-image "分镜画面" --project /var/minis/workspace/omni-projects/xxx')
+        print('用法: omni.py gen-image <prompt> [--style NAME] [--count N] [--size WxH] [--project <目录>]')
+        print('例: omni.py gen-image "一只柯基" --style ghibli')
+        print('     omni.py gen-image "mountain landscape" --size 1920x1080')
+        print('     omni.py gen-image "futuristic city" --count 4 --style cyberpunk')
+        print('     可用风格: ghibli cyberpunk watercolor ink-wash oil-painting pixel anime vintage minimal cinematic dark-fantasy steampunk ukiyo-e sketch')
         return
     count = 1
     size = '1024x768'
     project_dir = None
     no_enhance = False
+    style_name = None
     clean_args = []
     i = 0
     while i < len(args):
@@ -1607,6 +1608,8 @@ def cmd_gen_image(args):
             s = args[i+1]
             if re.match(r'^\d+x\d+$', s):
                 size = s; i += 2; continue
+        if args[i] in ('--style', '-sty') and i + 1 < len(args):
+            style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
         if args[i] in ('--no-enhance', '--raw'):
@@ -1645,6 +1648,30 @@ def cmd_gen_image(args):
                     prompt = enhanced
         finally:
             if os.path.exists(f.name): os.unlink(f.name)
+    # --style 注入风格关键词
+    STYLE_MAP = {
+        'ghibli': 'Studio Ghibli style, whimsical, soft pastel colors, magical atmosphere',
+        'cyberpunk': 'cyberpunk style, neon lights, rain-slicked streets, high contrast, vibrant purple and blue',
+        'watercolor': 'watercolor painting style, soft edges, flowing pigments, paper texture, artistic',
+        'ink-wash': 'Chinese ink wash painting, minimalist, brush strokes, misty, traditional oriental aesthetic',
+        'oil-painting': 'oil painting style, thick impasto, rich texture, classical painting, dramatic lighting',
+        'pixel': 'pixel art style, retro 8-bit, blocky pixels, limited color palette, video game aesthetic',
+        'anime': 'anime style, cel-shaded, vibrant colors, large eyes, clean linework, Japanese animation',
+        'vintage': 'vintage photograph, sepia tones, film grain, retro color grading, nostalgic 1970s',
+        'minimal': 'minimalist, clean composition, negative space, simple geometric, monochromatic, zen',
+        'cinematic': 'cinematic, dramatic lighting, anamorphic lens flare, shallow depth of field, film grain',
+        'dark-fantasy': 'dark fantasy, gothic, moody atmosphere, dramatic shadows, ethereal glow, epic',
+        'steampunk': 'steampunk, brass and copper machinery, Victorian, gears and steam, industrial revolution',
+        'ukiyo-e': 'ukiyo-e, Japanese woodblock print, bold outlines, flat color, traditional patterns',
+        'sketch': 'pencil sketch, rough lines, cross-hatching, monochrome, paper texture, hand-drawn',
+    }
+    if style_name:
+        style_desc = STYLE_MAP.get(style_name)
+        if style_desc:
+            print(f'  🎨 风格: {style_name}')
+            prompt = f'{prompt}, {style_desc}'
+        else:
+            print(f'  ⚠️ 未知风格: {style_name}，可用: {", ".join(sorted(STYLE_MAP.keys()))}')
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:60].strip('-') or 'gen-image'
     results = []
     for n in range(count):
