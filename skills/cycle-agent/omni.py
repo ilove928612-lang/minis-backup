@@ -1584,23 +1584,45 @@ def cmd_generate(args):
     print(f'\n✅ 结果已写入: {gen_path}')
 
 def cmd_gen_image(args):
-    """直接根据 prompt 生图，不依赖项目目录"""
+    """直接根据 prompt 生图，不依赖项目目录。支持 --count N 多张变体"""
     if not args:
-        print('用法: omni.py gen-image <prompt>')
+        print('用法: omni.py gen-image <prompt> [--count N]')
         print('例: omni.py gen-image "A cute cat, digital art, high quality"')
+        print('     omni.py gen-image "futuristic city" --count 4')
         return
-    prompt = ' '.join(args)
+    count = 1
+    clean_args = []
+    i = 0
+    while i < len(args):
+        if args[i] in ('--count', '-n') and i + 1 < len(args):
+            try:
+                count = min(max(int(args[i+1]), 1), 6)
+                i += 2
+                continue
+            except ValueError:
+                pass
+        clean_args.append(args[i])
+        i += 1
+    prompt = ' '.join(clean_args)
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-image'
-    out_path = attach / f'{slug}.png'
-    print(f'🎨 生成 {out_path.name}...')
-    path, err = gen_image(prompt, out_path, '1024x768')
-    if path:
-        print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
-        print(f'  ![{slug}](minis://attachments/{path.name})')
-    else:
-        print(f'  ❌ {err}')
+    results = []
+    for n in range(count):
+        suffix = f'-v{n+1}' if count > 1 else ''
+        out_path = attach / f'{slug}{suffix}.png'
+        print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
+        path, err = gen_image(prompt, out_path, '1024x768')
+        if path:
+            results.append(path)
+            print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
+        else:
+            print(f'  ❌ {err}')
+            break
+    if results:
+        print()
+        for path in results:
+            print(f'  ![{slug}](minis://attachments/{path.name})')
 
 
 def health_summary():
