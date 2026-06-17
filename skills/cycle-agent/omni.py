@@ -1339,6 +1339,7 @@ def project_status(root):
         'has_execution': (outputs / 'execution.md').exists(),
         'has_report': any((outputs / x).exists() for x in ['report.md', 'summary.json']) or (root / 'report.md').exists(),
         'has_chart': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.png'))) if Path('/var/minis/attachments').exists() else False,
+        'has_video': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.mp4'))) if Path('/var/minis/attachments').exists() else False,
         'next': '',
     }
     if domain_id == 'data':
@@ -1432,14 +1433,15 @@ def cmd_projects(args):
     print('')
     yn = lambda v: '✅' if v else '—'
     yn2 = lambda v: '🎨' if v else '—'
-    print('| 项目 | 域 | plan | exec | gen | report | chart | 下一步 |')
-    print('|---|---|---:|---:|---:|---:|---:|---|')
+    yn3 = lambda v: '🎬' if v else '—'
+    print('| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |')
+    print('|---|---|---:|---:|---:|---:|---:|---:|---|')
     for r in rows:
-        print(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {r['next']} |")
+        print(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
     out = Path('/var/minis/workspace/omni-projects/PROJECTS.md')
-    lines = ['# Omni Projects', '', '| 项目 | 域 | plan | exec | gen | report | chart | 下一步 |', '|---|---|---:|---:|---:|---:|---:|---|']
+    lines = ['# Omni Projects', '', '| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |', '|---|---|---:|---:|---:|---:|---:|---:|---|']
     for r in rows:
-        lines.append(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {r['next']} |")
+        lines.append(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
     out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     print(f"\n✅ 已写入: {out}")
 
