@@ -1468,12 +1468,12 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash'):
+def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard'):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
     import json, tempfile
-    params = {'model': model, 'prompt': prompt, 'size': size}
+    params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
     payload = json.dumps(params)
@@ -1614,6 +1614,7 @@ def cmd_gen_image(args):
         print('  --negative NEG     反提示词 (不希望出现的内容)')
         print('  --save <目录>       保存到项目 (--project 的简写)')
         print('  --model NAME        生图模型 (默认 agnes-image-2.1-flash)')
+        print('  --quality HD        画质: hd/standard (默认 standard)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
@@ -1650,6 +1651,7 @@ def cmd_gen_image(args):
     force_enhance = False
     dry_run = False
     negative_prompt = ""
+    quality = 'standard'
     model_name = 'agnes-image-2.1-flash'
     style_name = None
     clean_args = []
@@ -1667,10 +1669,13 @@ def cmd_gen_image(args):
             style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--quality', '-q') and i + 1 < len(args):
+            v = args[i+1].lower(); quality = v if v in ('hd','standard','high','low') else 'standard'; i += 2; continue
         if args[i] in ('--model', '-m') and i + 1 < len(args):
             model_name = args[i+1]; i += 2; continue
         if args[i] in ('--save',) and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--select', '-sel') and i + 1 < len(args):
             try: select_idx = max(int(args[i+1]), 1); i += 2; continue
             except ValueError: pass
         if args[i] in ('--enhance', '-e'):
@@ -1767,7 +1772,7 @@ def cmd_gen_image(args):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name)
+        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
