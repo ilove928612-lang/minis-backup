@@ -45,6 +45,11 @@ def sh(cmd):
     args = shlex.split(cmd) if isinstance(cmd, str) else cmd
     return subprocess.run(args, cwd=str(ROOT), text=True, capture_output=True, timeout=60)
 
+def minis_url(path):
+    """返回百分号编码的 minis:// URL，用于 Markdown 内联展示"""
+    import urllib.parse
+    return f'minis://attachments/{urllib.parse.quote(str(Path(path).name))}'
+
 def load_index():
     if not INDEX.exists():
         r = sh('python3 build-index.py')
@@ -1575,7 +1580,7 @@ def cmd_generate(args):
     for label, path in results:
         if path:
             out_lines.append(f'## {label}')
-            out_lines.append(f'![{label}](minis://attachments/{path.name})')
+            out_lines.append(f'![{label}]({minis_url(path)})')
         else:
             out_lines.append(f'## {label}')
             out_lines.append('- 生成失败（见上方错误）')
@@ -1591,6 +1596,26 @@ def cmd_gen_image(args):
         print('     omni.py gen-image "mountain landscape" --size 1920x1080')
         print('     omni.py gen-image "futuristic city" --count 4 --style cyberpunk')
         print('     可用风格: ghibli cyberpunk watercolor ink-wash oil-painting pixel anime vintage minimal cinematic dark-fantasy steampunk ukiyo-e sketch')
+        return
+    if args[0] == '--list-styles':
+        STYLE_MAP_PRINT = {
+            'ghibli': '吉卜力风, 柔暖色调, 梦幻',
+            'cyberpunk': '赛博朋克, 霓虹, 高对比',
+            'watercolor': '水彩, 柔边, 纸张纹理',
+            'ink-wash': '水墨画, 留白, 东方韵味',
+            'oil-painting': '油画, 厚重笔触',
+            'pixel': '像素风, 8-bit 复古',
+            'anime': '动漫, 赛璐珞着色',
+            'vintage': '复古照片, 胶片颗粒',
+            'minimal': '极简, 留白, 几何',
+            'cinematic': '电影感, 浅景深',
+            'dark-fantasy': '暗黑幻想, 哥特',
+            'steampunk': '蒸汽朋克, 黄铜齿轮',
+            'ukiyo-e': '浮世绘, 木板画',
+            'sketch': '铅笔草图, 线条',
+        }
+        for name, desc in sorted(STYLE_MAP_PRINT.items()):
+            print(f'  {name:15s} {desc}')
         return
     count = 1
     size = '1024x768'
@@ -1694,7 +1719,7 @@ def cmd_gen_image(args):
     if results:
         print()
         for path in results:
-            print(f'  ![{slug}](minis://attachments/{path.name})')
+            print(f'  ![{slug}]({minis_url(path)})')
 
 
 def health_summary():
