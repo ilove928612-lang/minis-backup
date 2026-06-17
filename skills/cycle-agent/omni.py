@@ -1589,13 +1589,20 @@ def cmd_generate(args):
     print(f'\n✅ 结果已写入: {gen_path}')
 
 def cmd_gen_image(args):
-    """直接根据 prompt 生图。支持 --style / --count / --size / --project <目录>"""
-    if not args:
-        print('用法: omni.py gen-image <prompt> [--style NAME] [--count N] [--size WxH] [--project <目录>]')
-        print('例: omni.py gen-image "一只柯基" --style ghibli')
-        print('     omni.py gen-image "mountain landscape" --size 1920x1080')
-        print('     omni.py gen-image "futuristic city" --count 4 --style cyberpunk')
-        print('     可用风格: ghibli cyberpunk watercolor ink-wash oil-painting pixel anime vintage minimal cinematic dark-fantasy steampunk ukiyo-e sketch')
+    """直接根据 prompt 生图。支持 --style / --enhance / --count / --size / --project"""
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py gen-image <prompt> [选项]')
+        print('选项:')
+        print('  --style NAME      风格预设 (--list-styles 查看)')
+        print('  --count N         生成 N 张变体')
+        print('  --size WxH        自定义尺寸 (如 1920x1080)')
+        print('  --enhance          扩写/优化 prompt (中英文均适用)')
+        print('  --no-enhance       跳过自动扩写')
+        print('  --project <目录>   同步到项目 outputs/')
+        print('例:')
+        print('  gen-image "一只柯基"')
+        print('  gen-image "cyberpunk city" --style cyberpunk --count 3')
+        print('  gen-image "cat" --enhance')
         return
     if args[0] == '--list-styles':
         STYLE_MAP_PRINT = {
@@ -1621,6 +1628,7 @@ def cmd_gen_image(args):
     size = '1024x768'
     project_dir = None
     no_enhance = False
+    force_enhance = False
     style_name = None
     clean_args = []
     i = 0
@@ -1637,6 +1645,8 @@ def cmd_gen_image(args):
             style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--enhance', '-e'):
+            no_enhance = False; force_enhance = True; i += 1; continue
         if args[i] in ('--no-enhance', '--raw'):
             no_enhance = True; i += 1; continue
         clean_args.append(args[i])
@@ -1647,32 +1657,33 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
-    # 检测是否含中文，自动扩写
-    has_chinese = any('\u4e00' <= c <= '\u9fff' for c in prompt)
-    if has_chinese and not no_enhance:
-        print(f'📝 检测到中文，使用 deepseek-v4-flash 扩写 prompt...')
-        import tempfile, os, json
-        system_msg = 'You are a professional image prompt engineer. Enhance the user\'s Chinese/English input into a detailed English prompt for AI image generation. Include style, lighting, mood, composition details. Reply ONLY with the enhanced prompt, no explanation, no quotes.'
-        payload = json.dumps({
-            'messages': [
-                {'role': 'system', 'content': system_msg},
-                {'role': 'user', 'content': prompt}
-            ]
-        })
+    def _enhance(p):
+        import tempfile, os, subprocess as _sp
+        sys_msg = 'You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation.'
+        payload = '{"messages":[{"role":"system","content":"' + sys_msg + '"},{"role":"user","content":"' + p.replace('"', '\\"') + '"}]}'
         f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
         f.write(payload); f.close()
         try:
-            r2 = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
-                              capture_output=True, text=True, timeout=60)
-            if r2.returncode == 0:
-                data = json.loads(r2.stdout)
-                enhanced = data.get('text', '').strip()
-                if enhanced and len(enhanced) > 20:
-                    print(f'  ✨ 原始: {prompt[:60]}')
-                    print(f'  ✨ 扩写: {enhanced[:80]}...')
-                    prompt = enhanced
+            r = _sp.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=60)
+            if r.returncode == 0:
+                d = json.loads(r.stdout)
+                e = d.get('text', '').strip()
+                if e and len(e) > 30: return e
         finally:
             if os.path.exists(f.name): os.unlink(f.name)
+        return None
+
+    has_chinese = any('\u4e00' <= c <= '\u9fff' for c in prompt)
+    if not no_enhance and (has_chinese or force_enhance):
+        reason = '检测到中文' if has_chinese else '--enhance 参数'
+        print(f'📝 {reason}，使用 deepseek-v4-flash 扩写 prompt...')
+        enhanced = _enhance(prompt)
+        if enhanced:
+            print(f'  ✨ 原始 ({len(prompt)}字): {prompt[:60]}')
+            print(f'  ✨ 扩写 ({len(enhanced)}字): {enhanced[:80]}...')
+            prompt = enhanced
+        elif has_chinese:
+            print(f'  ⚠️ 扩写失败，使用原始 prompt 出图。')
     # --style 注入风格关键词
     STYLE_MAP = {
         'ghibli': 'Studio Ghibli style, whimsical, soft pastel colors, magical atmosphere',
