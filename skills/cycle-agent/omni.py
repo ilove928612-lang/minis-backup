@@ -533,14 +533,34 @@ def scaffold_files(domain_id, title):
         })
     elif domain_id == 'creative':
         common.update({
-            'brief.md': '# 创意设计 Brief\n\n## 用途\n## 受众\n## 尺寸/平台\n## 风格\n## 文案\n## 禁忌\n',
-            'prompts.md': '# 生图 Prompts\n\n## 方向 A\n\n## 方向 B\n\n## 方向 C\n',
+            'brief.md': '''# 创意设计 Brief
+
+> 填写以下各项，exec 后会生成 3 个方向的生图 prompt。
+> 至少填 用途、受众、尺寸、风格 四项。
+
+- 用途: 
+- 受众: 
+- 尺寸/平台: 
+- 风格: 
+- 文案: 
+- 禁忌: 
+''',
+            'prompts.md': '# 生图 Prompts\n> 执行 omni.py exec . 后自动生成 3 个方向的 prompt。\n',
         })
     elif domain_id == 'film':
         common.update({
-            'brief.md': '# 影视 Brief\n\n## 平台/时长\n## 受众\n## 情绪\n## 核心一句话\n',
-            'storyboard.md': '# 分镜表\n\n| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |\n|---|---:|---|---|---|---|---|---|\n',
-            'prompts.md': '# 镜头生成 Prompts\n',
+            'brief.md': '''# 影视 Brief
+
+> 填写以下各项，exec 后自动生成 7 镜分镜 + prompts。
+> 至少填 平台/时长、受众、情绪 三项。
+
+- 平台/时长: 
+- 受众: 
+- 情绪: 
+- 核心一句话: 
+''',
+            'storyboard.md': '# 分镜表\n> 执行 omni.py exec . 后自动生成。\n\n| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |\n|---|---:|---|---|---|---|---|---|\n',
+            'prompts.md': '# 镜头生成 Prompts\n> 执行 omni.py exec . 后自动生成 7 镜 prompt。\n',
         })
     elif domain_id == 'research':
         common.update({
