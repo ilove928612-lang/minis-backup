@@ -18,6 +18,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py projects
   python3 omni.py generate <项目目录> [shot|A|B|C|all]
   python3 omni.py gen-image <prompt>
+  python3 omni.py gen-video <prompt>
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -1733,6 +1734,93 @@ def cmd_gen_image(args):
             print(f'  ![{slug}]({minis_url(path)})')
 
 
+def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=512):
+    """调用 Agnes 视频 API。返回 (path, error)。"""
+    api_key = _load_agnes_key()
+    if not api_key:
+        return None, 'ANGES_API_KEY 未设置'
+    import json, tempfile
+    payload = json.dumps({
+        'model': 'agnes-video-v2.0',
+        'prompt': prompt,
+        'num_frames': num_frames,
+        'frame_rate': frame_rate,
+        'width': width,
+        'height': height,
+    })
+    tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+    tmp.write(payload); tmp.close()
+    try:
+        r = subprocess.run(['curl', '-s', '-X', 'POST', 'https://apihub.agnes-ai.com/v1/videos',
+            '-H', f'Authorization: Bearer {api_key}', '-H', 'Content-Type: application/json',
+            '-d', f'@{tmp.name}'], capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            return None, f'curl 返回 {r.returncode}'
+        data = json.loads(r.stdout)
+        if 'error' in data:
+            return None, f'API 错误: {data["error"].get("message","未知")}'
+        video_url = data.get('data', [{}])[0].get('url', '')
+        if not video_url:
+            return None, 'API 响应中无视频 URL'
+        dl = subprocess.run(['curl', '-s', '-o', str(out_path), video_url], capture_output=True, text=True, timeout=300)
+        if dl.returncode == 0 and out_path.exists() and out_path.stat().st_size > 10000:
+            return out_path, None
+        return None, f'下载失败({out_path.stat().st_size}bytes)'
+    except Exception as e:
+        return None, f'视频生成异常: {e}'
+    finally:
+        if Path(tmp.name).exists(): Path(tmp.name).unlink()
+
+
+def cmd_gen_video(args):
+    """生成短视频 (Agnes video API)。"""
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py gen-video <prompt> [选项]')
+        print('选项:')
+        print('  --count N         生成 N 段 (默认 1，最多 3)')
+        print('  --duration S      时长秒数 (num_frames/frame_rate)')
+        print('  视频参数: 默认 24帧/12fps/512x512，约 2 秒')
+        print('例:')
+        print('  gen-video "A cat playing"')
+        print('  gen-video "cyberpunk city rain" --count 2')
+        return
+    count = 1
+    duration = 2.0
+    clean_args = []
+    i = 0
+    while i < len(args):
+        if args[i] in ('--count', '-n') and i + 1 < len(args):
+            try: count = min(max(int(args[i+1]), 1), 3); i += 2; continue
+            except ValueError: pass
+        if args[i] in ('--duration', '-d') and i + 1 < len(args):
+            try: duration = max(float(args[i+1]), 0.5); i += 2; continue
+            except ValueError: pass
+        clean_args.append(args[i]); i += 1
+    prompt = ' '.join(clean_args)
+    num_frames = int(duration * 12)
+    attach = Path('/var/minis/attachments')
+    attach.mkdir(exist_ok=True)
+    slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-video'
+    results = []
+    for n in range(count):
+        suffix = f'-v{n+1}' if count > 1 else ''
+        ext = '.mp4'
+        out_path = attach / f'{slug}{suffix}{ext}'
+        print(f'🎬 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
+        path, err = gen_video(prompt, out_path, num_frames=num_frames)
+        if path:
+            results.append(path)
+            sz = path.stat().st_size
+            print(f'  ✅ {path.name} ({sz//1024}KB, {duration:.1f}s)')
+        else:
+            print(f'  ❌ {err}')
+            break
+    if results:
+        print()
+        for path in results:
+            print(f'  ![{slug}]({minis_url(path)})')
+
+
 def health_summary():
     r = sh('python3 healthcheck.py')
     text = r.stdout + r.stderr
@@ -1811,6 +1899,7 @@ def main():
     elif cmd == 'projects': cmd_projects(args)
     elif cmd == 'generate': cmd_generate(args)
     elif cmd == 'gen-image': cmd_gen_image(args)
+    elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args)
     else:
         print(__doc__)
 
