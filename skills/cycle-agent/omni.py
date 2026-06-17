@@ -1468,12 +1468,12 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768', negative_prompt=''):
+def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash'):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
     import json, tempfile
-    params = {'model': 'agnes-image-2.1-flash', 'prompt': prompt, 'size': size}
+    params = {'model': model, 'prompt': prompt, 'size': size}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
     payload = json.dumps(params)
@@ -1613,6 +1613,7 @@ def cmd_gen_image(args):
         print('  --dry-run           只看最终 prompt，不调 API')
         print('  --negative NEG     反提示词 (不希望出现的内容)')
         print('  --save <目录>       保存到项目 (--project 的简写)')
+        print('  --model NAME        生图模型 (默认 agnes-image-2.1-flash)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
@@ -1649,6 +1650,7 @@ def cmd_gen_image(args):
     force_enhance = False
     dry_run = False
     negative_prompt = ""
+    model_name = 'agnes-image-2.1-flash'
     style_name = None
     clean_args = []
     i = 0
@@ -1665,9 +1667,10 @@ def cmd_gen_image(args):
             style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--model', '-m') and i + 1 < len(args):
+            model_name = args[i+1]; i += 2; continue
         if args[i] in ('--save',) and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
-        if args[i] in ('--select', '-sel') and i + 1 < len(args):
             try: select_idx = max(int(args[i+1]), 1); i += 2; continue
             except ValueError: pass
         if args[i] in ('--enhance', '-e'):
@@ -1764,7 +1767,7 @@ def cmd_gen_image(args):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size, negative_prompt)
+        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
@@ -1783,34 +1786,54 @@ def cmd_gen_image(args):
             print(f'  ![{slug}]({minis_url(path)})')
 
 
-def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=512):
-    """调用 Agnes 视频 API。返回 (path, error)。"""
+def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=512, model='agnes-video-v2.0'):
+    """调用 Agnes 视频 API (异步任务)。返回 (path, error)。"""
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置'
-    import json, tempfile
-    payload = json.dumps({
-        'model': 'agnes-video-v2.0',
-        'prompt': prompt,
-        'num_frames': num_frames,
-        'frame_rate': frame_rate,
-        'width': width,
-        'height': height,
-    })
+    import json, tempfile, time
+    params = {'model': model, 'prompt': prompt, 'num_frames': num_frames, 'frame_rate': frame_rate, 'width': width, 'height': height}
+    payload = json.dumps(params)
     tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
     tmp.write(payload); tmp.close()
     try:
+        # 步骤 1: 创建视频任务
         r = subprocess.run(['curl', '-s', '-X', 'POST', 'https://apihub.agnes-ai.com/v1/videos',
             '-H', f'Authorization: Bearer {api_key}', '-H', 'Content-Type: application/json',
-            '-d', f'@{tmp.name}'], capture_output=True, text=True, timeout=300)
+            '-d', f'@{tmp.name}'], capture_output=True, text=True, timeout=120)
+        if Path(tmp.name).exists(): Path(tmp.name).unlink()
         if r.returncode != 0:
             return None, f'curl 返回 {r.returncode}'
         data = json.loads(r.stdout)
         if 'error' in data:
             return None, f'API 错误: {data["error"].get("message","未知")}'
-        video_url = data.get('data', [{}])[0].get('url', '')
+        task_id = data.get('data', [{}])[0].get('id', '')
+        if not task_id:
+            return None, f'无任务 ID, 响应: {r.stdout[:200]}'
+        print(f'  task created: {task_id[:16]}...')
+        # 步骤 2: 轮询任务状态
+        max_polls = 60
+        for attempt in range(max_polls):
+            time.sleep(5)
+            r2 = subprocess.run(['curl', '-s', 'https://apihub.agnes-ai.com/v1/videos/' + task_id,
+                '-H', f'Authorization: Bearer {api_key}'],
+                capture_output=True, text=True, timeout=30)
+            if r2.returncode != 0:
+                continue
+            d2 = json.loads(r2.stdout)
+            status = d2.get('data', [{}])[0].get('status', 'unknown')
+            video_url = d2.get('data', [{}])[0].get('url', '')
+            print(f'  poll {attempt+1}: {status}' + (f' -> url ok' if video_url else ''))
+            if status == 'succeeded' and video_url:
+                break
+            if status in ('failed', 'error'):
+                return None, f'任务失败: {d2.get("data",[{}])[0].get("error","未知")}'
+            if status == 'canceled':
+                return None, '任务已取消'
+            if attempt == max_polls - 1:
+                return None, '轮询超时'
         if not video_url:
-            return None, 'API 响应中无视频 URL'
+            return None, '无法获取视频 URL'
         dl = subprocess.run(['curl', '-s', '-o', str(out_path), video_url], capture_output=True, text=True, timeout=300)
         if dl.returncode == 0 and out_path.exists() and out_path.stat().st_size > 10000:
             return out_path, None
@@ -1829,6 +1852,7 @@ def cmd_gen_video(args):
         print('  --count N         生成 N 段 (默认 1，最多 3)')
         print('  --duration S      时长秒数 (num_frames/frame_rate)')
         print('  --dry-run         只看最终 prompt，不调 API')
+        print('  --model NAME       视频模型 (默认 agnes-video-v2.0)')
         print('  视频参数: 默认 24帧/12fps/512x512，约 2 秒')
         print('例:')
         print('  gen-video "A cat playing"')
@@ -1836,6 +1860,7 @@ def cmd_gen_video(args):
         return
     count = 1
     duration = 2.0
+    video_model = 'agnes-video-v2.0'
     dry_run = False
     clean_args = []
     i = 0
@@ -1843,6 +1868,8 @@ def cmd_gen_video(args):
         if args[i] in ('--count', '-n') and i + 1 < len(args):
             try: count = min(max(int(args[i+1]), 1), 3); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--model', '-m') and i + 1 < len(args):
+            video_model = args[i+1]; i += 2; continue
         if args[i] in ('--duration', '-d') and i + 1 < len(args):
             try: duration = max(float(args[i+1]), 0.5); i += 2; continue
             except ValueError: pass
@@ -1864,7 +1891,7 @@ def cmd_gen_video(args):
             print(f'  最终 prompt ({len(prompt)}字): {prompt[:80]}...')
             print(f'  [--dry-run 模式，跳过 API 调用]')
             return
-        path, err = gen_video(prompt, out_path, num_frames=num_frames)
+        path, err = gen_video(prompt, out_path, num_frames=num_frames, model=video_model)
         if path:
             results.append(path)
             sz = path.stat().st_size
