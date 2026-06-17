@@ -1468,16 +1468,15 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768'):
+def gen_image(prompt, out_path, size='1024x768', negative_prompt=''):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
     import json, tempfile
-    payload = json.dumps({
-        'model': 'agnes-image-2.1-flash',
-        'prompt': prompt,
-        'size': size,
-    })
+    params = {'model': 'agnes-image-2.1-flash', 'prompt': prompt, 'size': size}
+    if negative_prompt:
+        params['negative_prompt'] = negative_prompt
+    payload = json.dumps(params)
     tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
     tmp.write(payload)
     tmp.close()
@@ -1612,6 +1611,8 @@ def cmd_gen_image(args):
         print('  --enhance          扩写/优化 prompt (中英文均适用)')
         print('  --no-enhance       跳过自动扩写')
         print('  --dry-run           只看最终 prompt，不调 API')
+        print('  --negative NEG     反提示词 (不希望出现的内容)')
+        print('  --save <目录>       保存到项目 (--project 的简写)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
@@ -1647,6 +1648,7 @@ def cmd_gen_image(args):
     no_enhance = False
     force_enhance = False
     dry_run = False
+    negative_prompt = ""
     style_name = None
     clean_args = []
     i = 0
@@ -1663,6 +1665,8 @@ def cmd_gen_image(args):
             style_name = args[i+1].lower(); i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--save',) and i + 1 < len(args):
+            project_dir = args[i+1]; i += 2; continue
         if args[i] in ('--select', '-sel') and i + 1 < len(args):
             try: select_idx = max(int(args[i+1]), 1); i += 2; continue
             except ValueError: pass
@@ -1672,6 +1676,8 @@ def cmd_gen_image(args):
             no_enhance = True; i += 1; continue
         if args[i] in ('--dry-run', '--show-prompt'):
             dry_run = True; i += 1; continue
+        if args[i] in ('--negative', '-neg') and i + 1 < len(args):
+            negative_prompt = args[i+1]; i += 2; continue
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
@@ -1758,7 +1764,7 @@ def cmd_gen_image(args):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size)
+        path, err = gen_image(prompt, out_path, size, negative_prompt)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
@@ -1822,6 +1828,7 @@ def cmd_gen_video(args):
         print('选项:')
         print('  --count N         生成 N 段 (默认 1，最多 3)')
         print('  --duration S      时长秒数 (num_frames/frame_rate)')
+        print('  --dry-run         只看最终 prompt，不调 API')
         print('  视频参数: 默认 24帧/12fps/512x512，约 2 秒')
         print('例:')
         print('  gen-video "A cat playing"')
@@ -1829,6 +1836,7 @@ def cmd_gen_video(args):
         return
     count = 1
     duration = 2.0
+    dry_run = False
     clean_args = []
     i = 0
     while i < len(args):
@@ -1838,6 +1846,8 @@ def cmd_gen_video(args):
         if args[i] in ('--duration', '-d') and i + 1 < len(args):
             try: duration = max(float(args[i+1]), 0.5); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--dry-run', '--show-prompt'):
+            dry_run = True; i += 1; continue
         clean_args.append(args[i]); i += 1
     prompt = ' '.join(clean_args)
     num_frames = int(duration * 12)
@@ -1850,6 +1860,10 @@ def cmd_gen_video(args):
         ext = '.mp4'
         out_path = attach / f'{slug}{suffix}{ext}'
         print(f'🎬 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
+        if dry_run:
+            print(f'  最终 prompt ({len(prompt)}字): {prompt[:80]}...')
+            print(f'  [--dry-run 模式，跳过 API 调用]')
+            return
         path, err = gen_video(prompt, out_path, num_frames=num_frames)
         if path:
             results.append(path)
