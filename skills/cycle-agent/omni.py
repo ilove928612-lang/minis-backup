@@ -1149,66 +1149,77 @@ def parse_research_sources(root):
                     'reliability': parts[4] if len(parts) > 4 else '',
                     'note': parts[5] if len(parts) > 5 else '',
                 })
+
     return sources
+
+def _research_llm_call(prompt_text):
+    import tempfile, os, json as _json
+    sys_msg = 'You are a professional research analyst. Generate structured analysis. Be factual, cite sources, distinguish evidence from speculation.'
+    payload = _json.dumps({'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': prompt_text}]})
+    f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+    f.write(payload); f.close()
+    try:
+        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=120)
+        if r.returncode == 0:
+            d = _json.loads(r.stdout)
+            t = d.get('text', '').strip()
+            if t and len(t) > 100:
+                return t
+    finally:
+        if os.path.exists(f.name):
+            os.unlink(f.name)
+    return None
+
+
 
 def generate_research_matrix(sources):
     lines = []
     lines.append('# 对比矩阵')
     lines.append('')
-    lines.append('> 由 Omni-Agent 根据 sources.md 自动生成的初稿。请人工补充优缺点和适用场景。')
-    lines.append('')
     if not sources:
         lines.append('暂无来源数据。请在 sources.md 中填写来源。')
         return '\n'.join(lines) + '\n'
-    # 去重提取 unique 来源名称
     names = list({s['source'] for s in sources})
-    lines.append('| 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |')
-    lines.append('|---|---|---|---|---|---|---|')
-    for name in names:
-        lines.append(f'| {name} | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 |')
+    source_summary = '\n'.join(f"- {s['source']} ({s['type']}, {s['date']}): {s['conclusion']}" for s in sources)
+    llm_prompt = f"Based on these sources, generate a comparison matrix table. Use this format: | 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n\nSources:\n{source_summary}\n\nFill ALL columns with substantive analysis. One row per unique option."
+    llm_out = _research_llm_call(llm_prompt)
+    if llm_out:
+        import re
+        if '| 选项' in llm_out:
+            lines.append(llm_out)
+        else:
+            lines.append('| 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |')
+            lines.append('|---|---|---|---|---|---|---|')
+            for name in names:
+                lines.append(f'| {name} | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 |')
+            lines.append('')
+            lines.append(llm_out)
+    else:
+        lines.append('| 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |')
+        lines.append('|---|---|---|---|---|---|---|')
+        for name in names:
+            lines.append(f'| {name} | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 |')
     lines.append('')
     lines.append('## 说明')
-    lines.append('- 优点/缺点/成本/风险/适用场景 需要人工补充。')
-    lines.append('- 结论应区分：事实 / 判断 / 建议 / 不确定性。')
+    lines.append('- 以上由 LLM 根据来源数据分析生成，建议人工复核。')
     return '\n'.join(lines) + '\n'
 
 def generate_research_report(sources):
+    source_summary = '\n'.join(f"- {s['source']} ({s['type']}, {s['date']}, 可信度:{s.get('reliability','?')}): {s['conclusion']}" for s in sources)
+    llm_prompt = f"Based on these sources write a research report in Chinese (keep source names in original language). Structure:\n## TL;DR\n## 关键发现\n## 对比分析\n## 风险与不确定性\n## 建议\n\nSources:\n{source_summary}\n\nBe factual. Cite sources. Distinguish evidence from speculation."
     lines = []
     lines.append('# 研究报告')
     lines.append('')
-    lines.append('> 由 Omni-Agent 根据 sources.md 自动生成的初稿。请人工补充 TL;DR、关键发现和最终建议。')
+    lines.append(f'> 由 LLM 根据 {len(sources)} 个来源自动分析生成。建议人工复核关键结论。')
     lines.append('')
-    lines.append('## TL;DR')
-    lines.append('3-5 条结论（请人工填写）。')
-    lines.append('')
-    lines.append('## 研究问题')
-    lines.append('(请人工填写研究问题和决策场景)。')
+    llm_out = _research_llm_call(llm_prompt)
+    lines.append(llm_out if llm_out else '(LLM 生成失败，请稍后重试 exec)')
     lines.append('')
     lines.append('## 来源记录')
-    if not sources:
-        lines.append('暂无来源。')
-    else:
-        lines.append('| 来源 | 类型 | 日期 | 结论 | 可信度 | 备注 |')
-        lines.append('|---|---|---|---|---|---|')
-        for s in sources:
-            lines.append(f'| {s["source"]} | {s["type"]} | {s["date"]} | {s["conclusion"]} | {s["reliability"]} | {s["note"]} |')
-    lines.append('')
-    lines.append('## 关键发现')
-    lines.append('1. (待人工补充)')
-    lines.append('2. (待人工补充)')
-    lines.append('3. (待人工补充)')
-    lines.append('')
-    lines.append('## 风险与不确定性')
-    lines.append('- (待人工补充)')
-    lines.append('')
-    lines.append('## 建议')
-    lines.append('- 立即做：(待人工补充)')
-    lines.append('- 继续验证：(待人工补充)')
-    lines.append('- 暂不做：(待人工补充)')
-    lines.append('')
-    lines.append('## 来源')
+    lines.append('| 来源 | 类型 | 日期 | 结论 | 可信度 | 备注 |')
+    lines.append('|---|---|---|---|---|---|')
     for s in sources:
-        lines.append(f'- {s["source"]}: {s["conclusion"]}')
+        lines.append(f'| {s["source"]} | {s["type"]} | {s["date"]} | {s["conclusion"]} | {s.get("reliability","?")} | {s.get("note","")} |')
     return '\n'.join(lines) + '\n'
 
 def write_research_outputs(project_root, sources):
