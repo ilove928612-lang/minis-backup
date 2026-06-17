@@ -1474,38 +1474,51 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
-    import json, tempfile
+    import json, tempfile, time
     params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
     payload = json.dumps(params)
-    tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    tmp.write(payload)
-    tmp.close()
-    try:
-        r = subprocess.run(
-            ['curl', '-s', '-X', 'POST',
-             'https://apihub.agnes-ai.com/v1/images/generations',
-             '-H', f'Authorization: Bearer {api_key}',
-             '-H', 'Content-Type: application/json',
-             '-d', f'@{tmp.name}'],
-            capture_output=True, text=True, timeout=120)
-        if Path(tmp.name).exists():
-            Path(tmp.name).unlink()
-        if r.returncode != 0:
-            return None, f'curl 返回 {r.returncode}: {r.stderr[:200] if r.stderr else "无错误"}'
-        data = json.loads(r.stdout)
-        image_url = data.get('data', [{}])[0].get('url', '')
-        if not image_url:
-            return None, f'API 响应无图片 URL: {r.stdout[:300]}'
-        dl_r = subprocess.run(['curl', '-s', '-o', str(out_path), image_url], capture_output=True, text=True, timeout=60)
-        if dl_r.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 1000:
-            return None, f'下载失败: {dl_r.stderr[:200] if dl_r.stderr else "文件过小"}'
-        return out_path, None
-    except Exception as e:
-        if Path(tmp.name).exists():
-            Path(tmp.name).unlink()
-        return None, f'调用失败: {e}'
+    max_retries = 3
+    for attempt in range(max_retries):
+        tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+        tmp.write(payload); tmp.close()
+        try:
+            r = subprocess.run(
+                ['curl', '-s', '-X', 'POST',
+                 'https://apihub.agnes-ai.com/v1/images/generations',
+                 '-H', f'Authorization: Bearer {api_key}',
+                 '-H', 'Content-Type: application/json',
+                 '-d', f'@{tmp.name}'],
+                capture_output=True, text=True, timeout=120)
+            if Path(tmp.name).exists(): Path(tmp.name).unlink()
+            if r.returncode != 0:
+                if attempt < max_retries - 1:
+                    print(f'  ⏳ 重试 {attempt+2}/{max_retries} (curl {r.returncode})...')
+                    time.sleep(3 * (attempt + 1))
+                    continue
+                return None, f'curl 返回 {r.returncode} (重试{max_retries}次后放弃)'
+            data = json.loads(r.stdout)
+            if 'error' in data:
+                if attempt < max_retries - 1:
+                    print(f'  ⏳ 重试 {attempt+2}/{max_retries} (API: {data["error"].get("message","")[:60]})...')
+                    time.sleep(3 * (attempt + 1))
+                    continue
+                return None, f'API 错误: {data["error"].get("message","未知")} (重试{max_retries}次后放弃)'
+            image_url = data.get('data', [{}])[0].get('url', '')
+            if not image_url:
+                return None, f'API 响应无图片 URL: {r.stdout[:200]}'
+            dl_r = subprocess.run(['curl', '-s', '-o', str(out_path), image_url], capture_output=True, text=True, timeout=60)
+            if dl_r.returncode == 0 and out_path.exists() and out_path.stat().st_size > 1000:
+                return out_path, None
+            return None, f'下载失败({out_path.stat().st_size}bytes)'
+        except Exception as e:
+            if Path(tmp.name).exists(): Path(tmp.name).unlink()
+            if attempt < max_retries - 1:
+                print(f'  ⏳ 重试 {attempt+2}/{max_retries} ({str(e)[:40]})...')
+                time.sleep(3 * (attempt + 1))
+                continue
+            return None, f'调用失败(重试{max_retries}次): {e}'
 
 
 def cmd_generate(args):
@@ -1857,8 +1870,11 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
         print(f'  task created: {task_id[:16]}...')
         # 步骤 2: 轮询任务状态
         max_polls = 60
+        poll_interval = 3  # start at 3s, double after each poll
         for attempt in range(max_polls):
-            time.sleep(5)
+            time.sleep(poll_interval)
+            if poll_interval < 15:
+                poll_interval = min(poll_interval * 1.5, 15)
             r2 = subprocess.run(['curl', '-s', 'https://apihub.agnes-ai.com/v1/videos/' + task_id,
                 '-H', f'Authorization: Bearer {api_key}'],
                 capture_output=True, text=True, timeout=30)
