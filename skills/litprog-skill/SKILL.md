@@ -1,3 +1,8 @@
+---
+name: litprog-skill
+description: "Use for literate programming — transform codebases into human-readable documents that also generate source code (WEAVE→PDF, TANGLE→source). Triggers on: 文学编程/literate programming/documentation generation/代码文档化"
+---
+
 # Literate Programming
 
 Transform a codebase into a literate program: a document written for human comprehension that also generates the original source code.

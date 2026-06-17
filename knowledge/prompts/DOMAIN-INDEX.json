@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-06-17",
+  "domains": [
+    {
+      "id": "security",
+      "name": "安全审计",
+      "template": "security-audit.md",
+      "default_phase": 4,
+      "keywords": ["安全", "漏洞", "审计", "渗透", "风险", "权限", "密钥", "OWASP", "security", "audit", "vulnerability"]
+    },
+    {
+      "id": "data",
+      "name": "数据分析",
+      "template": "data-analysis.md",
+      "default_phase": 3,
+      "keywords": ["数据", "分析", "统计", "图表", "csv", "excel", "pandas", "可视化", "data", "chart", "analysis"]
+    },
+    {
+      "id": "creative",
+      "name": "创意设计",
+      "template": "creative-design.md",
+      "default_phase": 2,
+      "keywords": ["设计", "海报", "logo", "banner", "图片", "生图", "室内", "建筑", "分镜", "creative", "design"]
+    },
+    {
+      "id": "film",
+      "name": "影视创作",
+      "template": "film-creation.md",
+      "default_phase": 2,
+      "keywords": ["影视", "视频", "短视频", "剧本", "分镜", "镜头", "剪辑", "旁白", "广告片", "film", "video", "storyboard", "script"]
+    },
+    {
+      "id": "research",
+      "name": "研究调研",
+      "template": "research.md",
+      "default_phase": 2,
+      "keywords": ["研究", "调研", "竞品", "趋势", "论文", "文献", "资料", "选型", "对比", "research", "survey", "compare"]
+    },
+    {
+      "id": "documentation",
+      "name": "文档生成",
+      "template": "documentation.md",
+      "default_phase": 8,
+      "keywords": ["文档", "README", "手册", "说明", "runbook", "API文档", "接口文档", "changelog", "docs", "documentation"]
+    }
+  ]
+}

@@ -1,420 +1,469 @@
 #!/usr/bin/env python3
 """
-Minis 上下文压缩 - 使用 minis-model-use 调用 agnes 模型
-不需要 API key，直接通过 Minis 内置模型接口
+统一上下文压缩 — 从当前 Minis 会话读取真实对话
+自动检测可用模型，支持回退链，根据上下文窗口动态调整策略
+
+用法:
+  python3 compress.py                     # 自动压缩当前会话
+  python3 compress.py status              # 查看压缩状态
+  python3 compress.py set-threshold 30    # 设置触发阈值
+  python3 compress.py reset               # 重置统计
 """
 
-import json
-import os
-import sys
-import subprocess
+import json, os, sys, subprocess, time
 from datetime import datetime
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ─── 路径 ───────────────────────────────────────────────────
-SKILL_DIR = "/var/minis/skills/context-compression"
-STATE_FILE = "/var/minis/shared/context_compression_state.json"
-HISTORY_FILE = "/var/minis/shared/chat_history.json"
-COMPRESSED_FILE = "/var/minis/shared/chat_history_compressed.json"
-BACKUP_DIR = "/var/minis/shared/backups"
-LOG_FILE = "/var/minis/shared/compression_log.jsonl"
-CONFIG_FILE = "/var/minis/workspace/auto_compressor_config.json"
+SKILL_DIR = Path("/var/minis/skills/context-compression")
+STATE_FILE = Path("/var/minis/shared/context_compression_state.json")
+BACKUP_DIR = Path("/var/minis/shared/backups")
+LOG_FILE = Path("/var/minis/shared/compression_log.jsonl")
+CONFIG_FILE = Path("/var/minis/workspace/auto_compressor_config.json")
 
-# ─── 默认配置 ───────────────────────────────────────────────
-DEFAULT_CONFIG = {
-    "history_file": HISTORY_FILE,
-    "compressed_history_file": COMPRESSED_FILE,
-    "auto_trigger_count": 15,
-    "keep_last": 5,
-    "use_summarization": True,
-    "model": "agnes-2.0-flash",
-    "base_url": "https://apihub.agnes-ai.com/v1",
+# ─── 模型上下文参考 ───────────────────────────────────
+MODEL_CONTEXT = {
+    "deepseek-v4-flash": 1_000_000,
+    "deepseek-v4-pro": 1_000_000,
+    "deepseek-chat": 128_000,
+    "deepseek-reasoner": 128_000,
+    "sensenova-6.7-flash-lite": 128_000,
+    "agnes-2.0-flash": 128_000,
+    "agnes-image-2.1-flash": 128_000,
+    "ark-code-latest": 128_000,
 }
+
+LEVEL_LIGHT_PCT = 0.30
+LEVEL_MEDIUM_PCT = 0.50
+LEVEL_FULL_PCT = 0.75
+
+DEFAULT_CONFIG = {
+    "auto_trigger_count": 30,
+    "keep_last_light": 10,
+    "keep_last_medium": 6,
+    "keep_last_full": 3,
+    "use_summarization": True,
+    "summary_max_tokens": 800,
+}
+
+SESSION_ID = os.environ.get("MINIS_CHAT_SESSION_ID", "")
 
 # ─── 工具函数 ───────────────────────────────────────────────
 
 def load_json(path, default=None):
-    if os.path.exists(path):
-        with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+    if path.exists():
+        return json.loads(path.read_text(encoding='utf-8'))
     return default
 
 def save_json(path, data):
-    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    p = Path(path) if isinstance(path, str) else path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
 def estimate_tokens(text: str) -> int:
-    chinese_chars = sum(1 for c in text if '\u4e00' <= c <= '\u9fff')
-    other_chars = len(text) - chinese_chars
-    return int(chinese_chars / 1.5 + other_chars / 4)
-
-def load_history():
-    if not os.path.exists(HISTORY_FILE):
-        return None
-    try:
-        with open(HISTORY_FILE, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            return data
-        elif isinstance(data, dict):
-            return data.get("messages", data.get("history", []))
-    except (json.JSONDecodeError, KeyError):
-        return None
-    return None
-
-def save_history(messages: list):
-    os.makedirs(os.path.dirname(HISTORY_FILE) or '.', exist_ok=True)
-    with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
-        json.dump({
-            "messages": messages,
-            "_metadata": {
-                "last_updated": datetime.now().isoformat(),
-                "message_count": len(messages)
-            }
-        }, f, ensure_ascii=False, indent=2)
+    if not text:
+        return 0
+    chinese = sum(1 for c in text if '\u4e00' <= c <= '\u9fff')
+    other = len(text) - chinese
+    return int(chinese / 1.5 + other / 4)
 
 def load_config():
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
-            config = json.load(f)
-        for key, value in DEFAULT_CONFIG.items():
-            if key not in config:
-                config[key] = value
+    if CONFIG_FILE.exists():
+        config = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
+        for k, v in DEFAULT_CONFIG.items():
+            config.setdefault(k, v)
         return config
     save_config(DEFAULT_CONFIG.copy())
     return DEFAULT_CONFIG.copy()
 
 def save_config(config: dict):
-    os.makedirs(os.path.dirname(CONFIG_FILE) or '.', exist_ok=True)
-    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-        json.dump(config, f, ensure_ascii=False, indent=2)
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
 
 def load_state():
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return {
-        "total_compressions": 0,
-        "last_compressed": None,
-        "original_total_messages": 0,
-        "compressed_total_messages": 0,
-        "history": []
-    }
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text(encoding='utf-8'))
+    return {"total_compressions": 0, "last_compressed": None,
+            "original_total_messages": 0, "compressed_total_messages": 0, "history": []}
 
 def save_state(state: dict):
-    os.makedirs(os.path.dirname(STATE_FILE) or '.', exist_ok=True)
-    with open(STATE_FILE, 'w', encoding='utf-8') as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
 
 def log_event(event_type: str, details: dict):
-    os.makedirs(os.path.dirname(LOG_FILE) or '.', exist_ok=True)
-    entry = {
-        "timestamp": datetime.now().isoformat(),
-        "event": event_type,
-        **details
-    }
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG_FILE, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"timestamp": datetime.now().isoformat(),
+                "event": event_type, **details}, ensure_ascii=False) + "\n")
 
-# ─── 核心：调用 minis-model-use 生成摘要 ──────────────────────
+# ─── 从当前会话拉取消息 ───────────────────────────────────
 
-def generate_summary_with_minis(messages: list, config: dict) -> str:
-    """
-    用 minis-model-use 调用 agnes-2.0-flash 生成对话摘要
-    不需要 API key
-    """
+def get_session_messages() -> list:
+    """从当前 Minis 会话分页拉取全部真实消息"""
+    if not SESSION_ID:
+        return None
+    all_msgs = []
+    offset = 0
+    max_fetch = 500  # 最多取 500 条做摘要 (节约时间)
+    timeout_remaining = 90
+
+    try:
+        while offset < max_fetch and timeout_remaining > 0:
+            t0 = time.time()
+            result = subprocess.run(
+                ["minis-sessions-cli", "messages", "--id", SESSION_ID,
+                 "--limit", "50", "--offset", str(offset)],
+                capture_output=True, text=True, timeout=min(20, timeout_remaining)
+            )
+            if result.returncode != 0:
+                break
+            raw = result.stdout
+            start = raw.index('{')
+            data = json.loads(raw[start:])
+            inner = data.get("data") or data
+            msgs = inner.get("messages", [])
+            total = inner.get("total", 0)
+
+            all_msgs.extend(msgs)
+
+            if len(msgs) == 0 or len(all_msgs) >= min(max_fetch, total):
+                break
+
+            offset += len(msgs)
+            elapsed = time.time() - t0
+            timeout_remaining -= elapsed
+
+    except Exception:
+        pass
+
+    return all_msgs if all_msgs else None
+
+# ─── 模型检测 ───────────────────────────────────────────────
+
+def get_available_models():
+    try:
+        result = subprocess.run(
+            ["minis-model-use", "list"],
+            capture_output=True, text=True, timeout=10
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout).get("models", [])
+    except: pass
+    return []
+
+def get_context_window(model_id: str) -> int:
+    return MODEL_CONTEXT.get(model_id, 128_000)
+
+def estimate_used_tokens(messages: list) -> int:
+    total = 0
+    for m in messages:
+        content = str(m.get("content") or m.get("text", ""))
+        total += estimate_tokens(content) + 8
+    return total
+
+def get_summary_model_priority():
+    """获取所有可用的摘要模型（按优先级排序）"""
+    models = get_available_models()
+    if not models:
+        return []
+    preferred = ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat",
+                  "ark-code-latest",
+                  "agnes-2.0-flash", "sensenova-6.7-flash-lite", "deepseek-reasoner"]
+    available = {m["model_id"] for m in models}
+    result = []
+    for mid in preferred:
+        if mid in available:
+            result.append(mid)
+    return result
+
+def _call_model(mid: str, input_file: str, timeout: int = 60) -> tuple:
+    """调用单个模型做摘要，返回 (text, model_id) 或 (None, error)"""
+    try:
+        output_file = f"/tmp/compress_out_{mid.replace('-','_')}.txt"
+        result = subprocess.run(
+            ["minis-model-use", "run", "--model", mid,
+             "--input", input_file, "--output", output_file],
+            capture_output=True, text=True, timeout=timeout
+        )
+        if result.returncode != 0:
+            return (None, f"{mid} exit={result.returncode}")
+        outpath = Path(output_file)
+        if not outpath.exists():
+            return (None, f"{mid} no output")
+        text = outpath.read_text(encoding='utf-8').strip()
+        if text:
+            return (text, mid)
+        return (None, f"{mid} empty")
+    except subprocess.TimeoutExpired:
+        return (None, f"{mid} timeout")
+    except Exception as e:
+        return (None, f"{mid} {type(e).__name__}")
+
+def _call_volc(prompt: str, timeout: int = 45) -> tuple:
+    """用 volc-chat 回退"""
+    try:
+        result = subprocess.run(
+            ["volc-chat"], input=prompt.encode(),
+            capture_output=True, text=True, timeout=timeout
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return (result.stdout.strip(), "ark-code-latest (volc-chat)")
+    except: pass
+    return (None, "volc-chat failed")
+
+# ─── 生成摘要（并发） ──────────────────────────────────
+
+def generate_summary(messages: list, config: dict, level: str = "medium"):
+    model_ids = get_summary_model_priority()
+    if not model_ids:
+        return (None, "无可用模型")
+
     # 构建对话文本
-    conversation_lines = []
-    for m in messages[:100]:  # 最多处理 100 条
-        role = m.get("role", "unknown")
-        content = str(m.get("content", ""))
-        
-        if role == "system":
-            continue
-        elif role == "user":
-            conversation_lines.append(f"【用户】：{content[:300]}")
-        elif role == "assistant":
-            conversation_lines.append(f"【助手】：{content[:300]}")
-        else:
-            conversation_lines.append(f"【{role}】：{content[:300]}")
-    
-    old_text = "\n".join(conversation_lines)
-    token_count = estimate_tokens(old_text)
-    
-    if token_count < 10:
-        return None  # 太短，不需要摘要
-    
-    # 构建 minis-model-use 的输入文件
-    input_file = "/tmp/compress_input.json"
-    summary_prompt = f"""请总结以下对话的关键信息：
+    lines = []
+    for m in messages[:80]:
+        role = {"user": "用户", "assistant": "助手", "system": "系统"}.get(
+            m.get("role", ""), m.get("role", "未知"))
+        content = str(m.get("content") or m.get("text", ""))[:400]
+        lines.append(f"[{role}]: {content}")
+    conv_text = "\n".join(lines)
 
-要求：
-1. 控制在 400 tokens 以内
-2. 保留用户身份、偏好、重要决定
-3. 保留达成的结论和待办事项
-4. 用中文总结
-5. 如果对话涉及技术问题，保留技术方案和结论
+    token_est = estimate_tokens(conv_text)
+    if token_est < 10:
+        return (None, "对话太短")
 
-原始对话（约 {token_count} tokens）：
-{old_text}
+    level_specs = {
+        "full":  ("极度简洁，只保留用户核心身份/偏好、最终决定/结论、唯一重要的待办事项。控制在200 tokens以内。", 200),
+        "light": ("较详细地保留用户身份偏好、关键讨论、决定结论、待办事项。控制在600 tokens以内。", 600),
+    }
+    summary_req, keep_req = level_specs.get(level,
+        ("保留用户身份偏好、重要讨论、决定结论、待办事项。控制在400 tokens以内。", 400))
+    max_tokens = min(config.get("summary_max_tokens", 800), keep_req + 100)
+
+    prompt = f"""总结以下对话。{summary_req}
+
+对话（约 {token_est} tokens）：
+{conv_text}
 
 摘要："""
 
-    # 准备 minis-model-use 的输入 JSON
-    model_input = {
+    input_data = {
         "messages": [
-            {"role": "system", "content": "你是一个专业的对话摘要助手。请简洁地总结对话的关键信息。"},
-            {"role": "user", "content": summary_prompt}
+            {"role": "system", "content": "你是一个专业的对话摘要工具。简洁、准确、保留关键信息。"},
+            {"role": "user", "content": prompt}
         ],
-        "max_tokens": 1000,
+        "max_tokens": max_tokens,
         "temperature": 0.3
     }
-    
-    save_json(input_file, model_input)
-    
-    # 调用 minis-model-use
-    output_file = "/tmp/compress_summary.txt"
-    model_name = config.get("model", "agnes-2.0-flash")
-    
-    try:
-        result = subprocess.run(
-            ["minis-model-use", "run", "--model", model_name, "--input", input_file, "--output", output_file],
-            capture_output=True,
-            text=True,
-            timeout=120
-        )
-        
-        if result.returncode != 0:
-            error_msg = result.stderr.strip()
-            print(f"❌ minis-model-use 调用失败: {error_msg}")
-            # 尝试输出 stdout
-            if result.stdout.strip():
-                print(f"   stdout: {result.stdout.strip()}")
-            return None
-        
-        # 读取摘要
-        if os.path.exists(output_file):
-            with open(output_file, 'r', encoding='utf-8') as f:
-                summary = f.read().strip()
-            if summary:
-                return summary
-        
-        return None
-        
-    except subprocess.TimeoutExpired:
-        print("❌ 摘要生成超时")
-        return None
-    except FileNotFoundError:
-        print("❌ minis-model-use 命令未找到")
-        return None
-    except Exception as e:
-        print(f"❌ 摘要生成异常: {e}")
-        return None
+    input_file = "/tmp/compress_input.json"
+    save_json(input_file, input_data)
 
-# ─── 核心压缩逻辑 ─────────────────────────────────────────────
+    # ── 并发尝试 ──
+    # 先快速试前 3 个优先级模型（各 30s 超时）
+    fast_models = model_ids[:3]
+    with ThreadPoolExecutor(max_workers=len(fast_models)) as ex:
+        futures = {ex.submit(_call_model, mid, input_file, 30): mid for mid in fast_models}
+        for fut in as_completed(futures, timeout=35):
+            text, tag = fut.result()
+            if text:
+                return (text, tag)
 
-def compress_history(config: dict) -> dict:
-    """压缩对话历史"""
-    messages = load_history()
+    # 快速模型没成 → 试全部（含 volc-chat），各 60s
+    all_models = model_ids[3:] + model_ids[:3]  # 把没试过的放前面
+    all_tasks = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for mid in all_models:
+            all_tasks.append(ex.submit(_call_model, mid, input_file, 60))
+        all_tasks.append(ex.submit(_call_volc, prompt, 45))
+        for fut in as_completed(all_tasks, timeout=65):
+            text, tag = fut.result()
+            if text:
+                return (text, tag)
+
+    return (None, "所有模型尝试失败")
+
+def determine_compression_level(messages: list, active_model_id: str = None) -> str:
+    count = len(messages)
+    ctx = get_context_window(active_model_id) if active_model_id else 128_000
+    est = estimate_used_tokens(messages)
+    pct = est / ctx if ctx > 0 else 0
+
+    if est > ctx * LEVEL_FULL_PCT or count > 120:
+        return "full"
+    elif est > ctx * LEVEL_MEDIUM_PCT or count > 60:
+        return "medium"
+    elif est > ctx * LEVEL_LIGHT_PCT or count > 30:
+        return "light"
+    return None
+
+# ─── 核心压缩 ──────────────────────────────────────
+
+def compress_history():
+    config = load_config()
+    messages = get_session_messages()
     if not messages:
-        return {"success": False, "error": "未找到历史文件"}
-    
-    original_count = len(messages)
-    threshold = config.get("auto_trigger_count", 15)
-    keep_last = config.get("keep_last", 5)
-    use_summarization = config.get("use_summarization", True)
-    
-    if original_count <= threshold:
-        return {
-            "success": True,
-            "skipped": True,
-            "message": f"当前 {original_count} 条消息，未达到阈值 {threshold}，无需压缩"
-        }
-    
-    # 备份
-    backup_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    os.makedirs(BACKUP_DIR, exist_ok=True)
-    backup_file = os.path.join(BACKUP_DIR, f"history_backup_{backup_timestamp}.json")
-    save_json(backup_file, {"messages": messages, "backup_time": backup_timestamp})
-    
-    # 分离系统消息和聊天消息
-    system_messages = [m for m in messages if m.get("role") == "system"]
-    chat_messages = [m for m in messages if m.get("role") != "system"]
-    
-    # 分离旧消息和最近消息
-    old_messages = chat_messages[:-keep_last] if len(chat_messages) > keep_last else []
-    recent_messages = chat_messages[-keep_last:] if len(chat_messages) > keep_last else chat_messages[:]
-    
-    # 计算 token
-    original_tokens = sum(estimate_tokens(str(m.get("content", ""))) for m in messages)
-    recent_tokens = sum(estimate_tokens(str(m.get("content", ""))) for m in recent_messages)
-    
+        return {"success": False, "error": "无法读取当前会话消息。\n请确保：1) 在对话中运行此命令 2) 会话 ID 可用"}
+
+    msg_count = len(messages)
+    models = get_available_models()
+    active_model_id = models[0]["model_id"] if models else None
+
+    level = determine_compression_level(messages, active_model_id)
+
+    if not level:
+        if msg_count <= config.get("auto_trigger_count", 30):
+            return {"success": True, "skipped": True,
+                    "message": f"当前 {msg_count} 条消息，未达到阈值 {config['auto_trigger_count']}，无需压缩"}
+        level = "light"
+
+    keep_map = {"light": config.get("keep_last_light", 10),
+                "medium": config.get("keep_last_medium", 6),
+                "full": config.get("keep_last_full", 3)}
+    keep_last = keep_map.get(level, 6)
+
+    # 备份当前会话摘要（存到 backup 目录供参考）
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 分离最近消息和旧消息
+    recent_msgs = messages[-keep_last:] if len(messages) > keep_last else messages[:]
+    old_msgs = messages[:-keep_last] if len(messages) > keep_last else []
+
+    orig_tokens = estimate_used_tokens(messages)
+    recent_tokens = estimate_used_tokens(recent_msgs)
+
     # 生成摘要
-    summary_content = None
-    if use_summarization and old_messages:
-        summary_content = generate_summary_with_minis(old_messages, config)
-    
-    # 构建压缩后的消息列表
-    final_messages = system_messages[:]
-    
-    if summary_content:
-        final_messages.append({
-            "role": "user",
-            "content": summary_content
-        })
-        final_messages.append({
-            "role": "assistant",
-            "content": f"[历史对话已压缩：{original_count} → {len(final_messages) + len(recent_messages)} 条]"
-        })
+    summary, model_used = None, None
+    if config["use_summarization"] and old_msgs:
+        summary, model_used = generate_summary(old_msgs, config, level)
+
+    result_detail = {
+        "success": True, "skipped": False, "level": level,
+        "model_used": model_used or "none",
+        "original_count": msg_count, "kept_last": keep_last,
+        "original_tokens": orig_tokens, "compressed_tokens": recent_tokens,
+    }
+
+    # 保存摘要到文件供参考
+    if summary and summary.strip():
+        summary_file = BACKUP_DIR / f"summary_{ts}.txt"
+        summary_file.write_text(summary, encoding='utf-8')
+        result_detail["summary_file"] = str(summary_file)
+        result_detail["summary_preview"] = summary[:200] + "..." if len(summary) > 200 else summary
+        result_detail["savings_percent"] = round((1 - keep_last / msg_count) * 100, 1)
     else:
-        final_messages.append({
-            "role": "user",
-            "content": "[⚠️ 摘要生成失败，保留全部历史]"
-        })
-        final_messages.append({
-            "role": "assistant",
-            "content": "[请检查 minis-model-use 配置]"
-        })
-    
-    # 保留最近消息
-    final_messages.extend(recent_messages)
-    
-    # 保存压缩后的历史
-    save_history(final_messages)
-    
+        result_detail["summary_preview"] = f"摘要生成失败 ({model_used})"
+
     # 更新状态
     state = load_state()
     state["total_compressions"] += 1
     state["last_compressed"] = datetime.now().isoformat()
-    state["original_total_messages"] = original_count
-    state["compressed_total_messages"] = len(final_messages)
+    state["original_total_messages"] = msg_count
+    state["compressed_total_messages"] = keep_last
     state["history"].append({
         "time": datetime.now().isoformat(),
-        "original": original_count,
-        "compressed": len(final_messages),
-        "savings_percent": round((1 - len(final_messages) / original_count) * 100, 1)
+        "level": level,
+        "model": model_used or "N/A",
+        "original": msg_count,
+        "kept": keep_last,
+        "savings_pct": round((1 - keep_last / msg_count) * 100, 1) if summary else 0
     })
-    if len(state["history"]) > 20:
-        state["history"] = state["history"][-20:]
+    if len(state["history"]) > 30:
+        state["history"] = state["history"][-30:]
     save_state(state)
-    
-    # 记录日志
+
     log_event("compress", {
-        "original_count": original_count,
-        "compressed_count": len(final_messages),
-        "savings_percent": round((1 - len(final_messages) / original_count) * 100, 1),
-        "backup_file": backup_file,
-        "model": config.get("model", "agnes-2.0-flash")
+        "level": level, "original": msg_count, "kept": keep_last,
+        "savings_pct": round((1 - keep_last / msg_count) * 100, 1) if summary else 0,
+        "model": model_used or "none"
     })
-    
-    return {
-        "success": True,
-        "skipped": False,
-        "original_count": original_count,
-        "compressed_count": len(final_messages),
-        "original_tokens": original_tokens,
-        "compressed_tokens": recent_tokens,
-        "savings_percent": round((1 - len(final_messages) / original_count) * 100, 1),
-        "backup_file": backup_file,
-        "model": config.get("model", "agnes-2.0-flash")
-    }
+
+    return result_detail
 
 # ─── 命令处理 ───────────────────────────────────────────────
 
 def cmd_compress():
-    """执行压缩"""
-    config = load_config()
-    result = compress_history(config)
-    
-    if result["success"]:
-        if result.get("skipped"):
-            print(f"✅ {result['message']}")
-        else:
-            print(f"✅ 压缩完成！")
-            print(f"   模型: {result.get('model', 'agnes-2.0-flash')}")
-            print(f"   原始消息: {result['original_count']} 条")
-            print(f"   压缩后: {result['compressed_count']} 条")
-            print(f"   节省: {result['savings_percent']:.1f}%")
-            print(f"   备份: {result['backup_file']}")
-    else:
+    result = compress_history()
+    if not result["success"]:
         print(f"❌ 压缩失败: {result.get('error')}")
+        return
+
+    if result.get("skipped"):
+        print(f"✅ {result['message']}")
+        return
+
+    print(f"📦 会话压缩报告 (等级: {result['level']})")
+    print(f"   原始: {result['original_count']} 条消息")
+    print(f"   保留最近: {result['kept_last']} 条")
+    print(f"   摘要模型: {result['model_used']}")
+    print(f"   Token: {result['original_tokens']} → {result['compressed_tokens']}")
+    print(f"   节省: {result['savings_percent']}%")
+    print()
+
+    if result.get("summary_preview"):
+        print("📝 摘要预览:")
+        print(f"   {result['summary_preview']}")
+    if result.get("summary_file"):
+        print(f"\n💾 完整摘要已保存: {result['summary_file']}")
+
+    print()
+    print("💡 提示: 摘要内容已保存到备份目录，你可以粘贴到对话中作为上下文")
 
 def cmd_status():
-    """显示压缩状态"""
     state = load_state()
-    messages = load_history()
-    current_count = len(messages) if messages else 0
+    messages = get_session_messages()
+    n = len(messages) if messages else 0
     config = load_config()
-    threshold = config.get("auto_trigger_count", 15)
-    
-    print("📊 压缩状态:")
-    print(f"   当前消息数: {current_count}")
-    print(f"   触发阈值: {threshold}")
-    print(f"   总压缩次数: {state['total_compressions']}")
-    
-    if state["last_compressed"]:
-        print(f"   上次压缩: {state['last_compressed']}")
-        print(f"   压缩比例: {state['compressed_total_messages']} / {state['original_total_messages']}")
-    
-    if state["history"]:
-        print(f"\n📜 最近压缩记录:")
-        for h in state["history"][-5:]:
-            print(f"   {h['time']}: {h['original']} → {h['compressed']} ({h['savings_percent']:.1f}%)")
+    models_available = get_available_models()
+    active_id = models_available[0]["model_id"] if models_available else "?"
+    ctx = get_context_window(active_id)
+    est = estimate_used_tokens(messages) if messages else 0
+    level = determine_compression_level(messages, active_id) if messages else None
 
-def cmd_set_threshold(value: int):
-    """设置触发阈值"""
-    config = load_config()
-    config["auto_trigger_count"] = value
-    save_config(config)
-    print(f"✅ 阈值已设置为 {value} 条消息")
+    print("📊 压缩状态")
+    print(f"  当前会话: {SESSION_ID[:20] if SESSION_ID else 'N/A'}...")
+    print(f"  消息数: {n} 条")
+    print(f"  估计 token: {est} (窗口: {ctx})")
+    print(f"  建议等级: {level or '无需压缩'}")
+    print(f"  触发阈值: {config['auto_trigger_count']} 条")
+    print(f"  总压缩次数: {state['total_compressions']}")
+
+    if state["last_compressed"]:
+        print(f"  上次压缩: {state['last_compressed']}")
+    if state["history"]:
+        print(f"\n📜 最近记录:")
+        for h in state["history"][-5:]:
+            lvl = h.get("level", "?")
+            m = h.get("model", "?")[:20]
+            sp = h.get('savings_pct') or h.get('savings_percent') or h.get('savings', 0)
+            orig = h.get('original', '?')
+            kept = h.get('kept') or h.get('compressed', orig)
+            print(f"  [{lvl}] {orig}→保留{kept} (省{sp}%) 模型:{m}  {h['time'][:19]}")
+    if not SESSION_ID:
+        print("\n⚠️ 未检测到会话 ID，请在对话中运行此命令")
+
+def cmd_set_threshold(v: int):
+    c = load_config()
+    c["auto_trigger_count"] = max(5, v)
+    save_config(c)
+    print(f"✅ 阈值设为 {c['auto_trigger_count']} 条")
 
 def cmd_reset():
-    """重置状态"""
-    state = {
-        "total_compressions": 0,
-        "last_compressed": None,
-        "original_total_messages": 0,
-        "compressed_total_messages": 0,
-        "history": []
-    }
-    save_state(state)
+    save_state({"total_compressions": 0, "last_compressed": None,
+                "original_total_messages": 0, "compressed_total_messages": 0, "history": []})
     print("✅ 状态已重置")
-
-# ─── 主入口 ───────────────────────────────────────────────
 
 def main():
     if len(sys.argv) < 2:
-        print("用法:")
-        print("  python3 compress.py compress         # 执行压缩")
-        print("  python3 compress.py status           # 查看状态")
-        print("  python3 compress.py set-threshold N  # 设置阈值")
-        print("  python3 compress.py reset            # 重置")
-        return
-    
-    command = sys.argv[1]
-    
-    if command == "compress":
-        cmd_compress()
-    
-    elif command == "status":
-        cmd_status()
-    
-    elif command == "set-threshold":
-        if len(sys.argv) < 3:
-            print("❌ 请指定阈值: python3 compress.py set-threshold 30")
-            return
-        try:
-            value = int(sys.argv[2])
-            cmd_set_threshold(value)
-        except ValueError:
-            print("❌ 阈值必须是数字")
-    
-    elif command == "reset":
-        cmd_reset()
-    
-    else:
-        print(f"❌ 未知命令: {command}")
+        return cmd_compress()
+    cmd = sys.argv[1]
+    if cmd == "compress": cmd_compress()
+    elif cmd == "status": cmd_status()
+    elif cmd == "set-threshold":
+        if len(sys.argv) < 3: print("❌ 需要数字"); return
+        cmd_set_threshold(int(sys.argv[2]))
+    elif cmd == "reset": cmd_reset()
+    else: print(f"❌ 未知命令: {cmd}")
 
 if __name__ == "__main__":
     main()

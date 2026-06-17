@@ -1,3 +1,8 @@
+---
+name: web-design-workflow
+description: "Use for complete web design lifecycle: research → design system → implementation → QA. Covers landing pages, UI components, accessibility, SEO, security review. 11 specialized design skills. Triggers on: 设计网站/landing page/UI设计/网页设计/web design/accessibility/SEO设计"
+---
+
 # Web Design Workflow
 
 ## 概述

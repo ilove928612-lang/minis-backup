@@ -1,42 +1,55 @@
-# Context Compression Skill
+---
+name: context-compression
+description: "Use when the user says: 压缩对话/压缩历史/节省上下文/压缩状态/context compression. Automatically detects available models, runs concurrent summarization with fallback chain, adapts compression level (light/medium/full) based on context window usage."
+---
 
-## 使用场景
-对话过长时压缩历史，保持上下文窗口效率。
+# Context Compression Skill — 统一自适应压缩
 
-## 操作步骤
+## 概述
+从当前 Minis 会话读取真实对话，自动检测可用模型生成摘要。
+与旧的假文件系统不同，现在直接读取 `minis-sessions-cli` 的实时会话数据。
 
-### 1. 手动压缩
-在聊天中发送：`压缩对话`
-助手会自动检查历史并压缩。
+## 使用方法
 
-### 2. 查看压缩状态
-在聊天中发送：`压缩状态`
-显示当前消息数、压缩次数、节省比例。
+### 查看压缩状态
+```bash
+python3 /var/minis/skills/context-compression/compress.py status
+```
 
-### 3. 调整阈值
-在聊天中发送：`设置压缩阈值 30`
-调整自动触发的消息数量。
+### 执行压缩
+```bash
+python3 /var/minis/skills/context-compression/compress.py
+```
 
-## 触发词
-- 压缩对话
-- 压缩历史
-- 节省上下文
-- 压缩状态
-- 压缩设置
+### 设置触发阈值
+```bash
+python3 /var/minis/skills/context-compression/compress.py set-threshold 30
+```
 
-## 压缩策略
-- 保留最近 5 条完整对话
-- 旧对话生成 LLM 摘要
-- 自动备份原始历史
-- 生成时间戳记录
+### 重置统计
+```bash
+python3 /var/minis/skills/context-compression/compress.py reset
+```
 
-## 输出格式
-压缩后显示：
-- 原始消息数 → 压缩后消息数
-- Token 节省百分比
-- 保存位置
+## 压缩等级（自动选择）
 
-## 注意事项
-- 系统提示词始终保留
-- 摘要质量依赖 API Key 配置
-- 可在 Minis 设置中调整阈值
+| 等级 | 触发条件 | 保留最近 | 摘要长度 |
+|------|---------|---------|---------|
+| light | >30% 窗口 or >30条 | 10条 | 600 tokens |
+| medium | >50% 窗口 or >60条 | 6条 | 400 tokens |
+| full | >75% 窗口 or >120条 | 3条 | 200 tokens |
+
+## 模型优先级
+1. DeepSeek V4 Flash → V4 Pro → DeepSeek Chat → ark-code-latest → Agnes → senseNova → 火山引擎
+
+## 修复记录 (2026-06-17)
+- ❌ 原来的压缩读的是死文件 `chat_history.json`（只有 6 条假数据），不反映真实对话
+- ✅ 现在读 `minis-sessions-cli` 的实时会话数据
+- ❌ 原来的脚本有两份冗余（compress.py + skill.py）
+- ✅ 统一为 compress.py
+
+## 文件
+- `compress.py` — 主脚本
+- `config` — `/var/minis/workspace/auto_compressor_config.json`
+- `state` — `/var/minis/shared/context_compression_state.json`
+- `logs` — `/var/minis/shared/compression_log.jsonl`

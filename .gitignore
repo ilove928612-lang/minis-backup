@@ -1,36 +1,16 @@
-# 备份文件
-*.tar.gz
-*.tar
-*.partaa
-*.partab
-minis-backup-*
-minis-push/
+# 自动生成的图片产物
+attachments/
 
-# 系统文件
-.DS_Store
-Thumbs.db
-
-# 嵌套 .git 目录（这些是外部技能仓库，不应包含）
-skills/*/.git/
-
-# 临时文件
-*~
-*.swp
-*.tmp
+# Python 缓存
 __pycache__/
-*.pyc
-.pytest_cache/
 
-# 环境/密钥文件
-memory/env_*.sh
+# 自动备份
+shared/backups/
 
-# 浏览器缓存
-browser/
+# workspace 项目工作区（含产物报告、图表、配置文件）
+workspace/
 
-# 大附件缓存
-attachments/uploads/
-offloads/
-
-# 技能中的 node_modules
-skills/*/node_modules/
-skills/*/*/node_modules/
+# 运行时自动变化的数据
+shared/chat_history.json
+shared/compression_log.jsonl
+shared/context_compression_state.json

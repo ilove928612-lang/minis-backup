@@ -1,22 +1,23 @@
-# Get Shit Done (GSD)
+---
+name: gsd-core
+description: "Use for disciplined phase-loop development: Discuss → Plan → Execute → Verify → Ship. Triggers on: TDD/phase/cycle/spec-driven/context-engineering/fresh-context"
+type: process
+---
 
-## 概述
-GSD 是一个 Claude Code 代理框架，专注于高效完成任务执行。此仓库已归档，项目已迁移至 **GSD Core**。
+# GSD Core — Get Shit Done
 
-## 状态
-- ⚠️ 此仓库已归档，不再活跃开发
-- ➡️ 新仓库: [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core)
-
-## 使用说明
-如需使用 GSD 框架，请克隆最新的 GSD Core 仓库：
-
-```bash
-git clone https://github.com/open-gsd/gsd-core.git
+## 5步相位循环
+```
+Discuss → Plan → Execute → Verify → Ship
 ```
 
-## 原始功能
-- 多代理协作系统
-- 任务分解与编排
-- 自动化工作流
-- 代码生成与重构
-- 测试与验证管道
+## 核心思想
+- 重型工作在新上下文子Agent执行，保持主会话不膨胀
+- 结构化产出: STATE.md / CONTEXT.md 跨会话存活
+- 验证步骤: 检验代码是否真的能运行
+
+## 已加载资源 (34个特化Agent)
+`external/gsd-*.md` — debugger/verifier/planner/executor/code-reviewer/security-auditor 等
+
+## 触发词
+GSD / phase loop / context engineering / spec-driven / 相位循环 / TDD / 新上下文
