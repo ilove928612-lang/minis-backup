@@ -1002,6 +1002,7 @@ def write_film_outputs(project_root, brief):
     prompts = generate_prompts(brief)
     (project_root / 'storyboard.md').write_text(storyboard, encoding='utf-8')
     (project_root / 'prompts.md').write_text(prompts, encoding='utf-8')
+    enhance_prompts_file(project_root)
     outputs = project_root / 'outputs'
     outputs.mkdir(exist_ok=True)
     summary = {
@@ -1111,6 +1112,7 @@ def generate_creative_prompts(brief):
 def write_creative_outputs(project_root, brief):
     prompts = generate_creative_prompts(brief)
     (project_root / 'prompts.md').write_text(prompts, encoding='utf-8')
+    enhance_prompts_file(project_root)
     outputs = project_root / 'outputs'
     outputs.mkdir(exist_ok=True)
     summary = {
@@ -1658,21 +1660,8 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
-    def _enhance(p):
-        import tempfile, os, subprocess as _sp
-        sys_msg = 'You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation.'
-        payload = '{"messages":[{"role":"system","content":"' + sys_msg + '"},{"role":"user","content":"' + p.replace('"', '\\"') + '"}]}'
-        f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-        f.write(payload); f.close()
-        try:
-            r = _sp.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=60)
-            if r.returncode == 0:
-                d = json.loads(r.stdout)
-                e = d.get('text', '').strip()
-                if e and len(e) > 30: return e
-        finally:
-            if os.path.exists(f.name): os.unlink(f.name)
-        return None
+    def _enhance_local(pr):
+        return llm_enhance_prompt(pr)
 
     has_chinese = any('\u4e00' <= c <= '\u9fff' for c in prompt)
     if not no_enhance and (has_chinese or force_enhance):
@@ -1820,6 +1809,56 @@ def cmd_gen_video(args):
         for path in results:
             print(f'  ![{slug}]({minis_url(path)})')
 
+
+
+def llm_enhance_prompt(prompt_text):
+    """调用 deepseek-v4-flash 扩写/增强 prompt。成功返回增强文本，否则返回 None。"""
+    import tempfile, os, subprocess as _sp, json as _json
+    sys_msg = "You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition, colors, atmosphere. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation."
+    payload = _json.dumps({
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": prompt_text}
+        ]
+    })
+    f = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
+    f.write(payload); f.close()
+    try:
+        r = _sp.run(["minis-model-use", "run", "--model", "deepseek-v4-flash", "--input", f.name], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            d = _json.loads(r.stdout)
+            e = d.get("text", "").strip()
+            if e and len(e) > 30:
+                return e
+    finally:
+        if os.path.exists(f.name): os.unlink(f.name)
+    return None
+
+
+def enhance_prompts_file(project):
+    """读取项目 prompts.md，从后往前增强每个 prompt，避免位置偏移。"""
+    prompts_file = project / "prompts.md"
+    if not prompts_file.exists():
+        return False
+    import re
+    text = prompts_file.read_text(encoding="utf-8", errors="ignore")
+    # 从后往前替换，避免位置偏移
+    blocks = [(m.start(1), m.end(1), m.group(1).strip()) for m in re.finditer('```text\n(.*?)```', text, re.DOTALL)]
+    if not blocks:
+        return False
+    count = 0
+    for start, end, original in reversed(blocks):
+        if not original or len(original) < 10:
+            continue
+        print(f"  enhance prompt ({len(original)} chars)...")
+        enhanced = llm_enhance_prompt(original)
+        if enhanced:
+            text = text[:start] + enhanced + text[end:]
+            count += 1
+    if count:
+        prompts_file.write_text(text, encoding="utf-8")
+        print(f"  enhanced {count} prompts")
+    return count > 0
 
 def health_summary():
     r = sh('python3 healthcheck.py')
