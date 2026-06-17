@@ -1681,6 +1681,19 @@ def cmd_gen_image(args):
         prompt = prompts_text[select_idx - 1]
         slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', proj.name)[:40].strip('-') or 'project-prompt'
         print(f'  📄 从项目 {proj.name} 选择 prompt #{select_idx}: {prompt[:60]}...')
+    # 只有 --project 时列出可用 prompt
+    if project_dir and not prompt.strip() and select_idx is None:
+        prompts_text = extract_prompts(proj)
+        if not prompts_text:
+            print('  项目 prompts.md 中未找到 prompt 代码块')
+            return
+        print(f'  项目 {proj.name} 有 {len(prompts_text)} 个 prompt:')
+        for n, pr in enumerate(prompts_text, 1):
+            s = pr[:80].replace('\n', ' ')
+            print(f'    #{n}: {s}...')
+        print('  使用 --select N 选择其中一个出图')
+        return
+
     def _enhance_local(pr):
         return llm_enhance_prompt(pr)
 
