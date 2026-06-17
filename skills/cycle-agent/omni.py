@@ -1595,6 +1595,7 @@ def cmd_gen_image(args):
     count = 1
     size = '1024x768'
     project_dir = None
+    no_enhance = False
     clean_args = []
     i = 0
     while i < len(args):
@@ -1608,6 +1609,8 @@ def cmd_gen_image(args):
                 size = s; i += 2; continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
             project_dir = args[i+1]; i += 2; continue
+        if args[i] in ('--no-enhance', '--raw'):
+            no_enhance = True; i += 1; continue
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
@@ -1616,7 +1619,33 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
-    slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-image'
+    # 检测是否含中文，自动扩写
+    has_chinese = any('\u4e00' <= c <= '\u9fff' for c in prompt)
+    if has_chinese and not no_enhance:
+        print(f'📝 检测到中文，使用 deepseek-v4-flash 扩写 prompt...')
+        import tempfile, os, json
+        system_msg = 'You are a professional image prompt engineer. Enhance the user\'s Chinese/English input into a detailed English prompt for AI image generation. Include style, lighting, mood, composition details. Reply ONLY with the enhanced prompt, no explanation, no quotes.'
+        payload = json.dumps({
+            'messages': [
+                {'role': 'system', 'content': system_msg},
+                {'role': 'user', 'content': prompt}
+            ]
+        })
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+        f.write(payload); f.close()
+        try:
+            r2 = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+                              capture_output=True, text=True, timeout=60)
+            if r2.returncode == 0:
+                data = json.loads(r2.stdout)
+                enhanced = data.get('text', '').strip()
+                if enhanced and len(enhanced) > 20:
+                    print(f'  ✨ 原始: {prompt[:60]}')
+                    print(f'  ✨ 扩写: {enhanced[:80]}...')
+                    prompt = enhanced
+        finally:
+            if os.path.exists(f.name): os.unlink(f.name)
+    slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:60].strip('-') or 'gen-image'
     results = []
     for n in range(count):
         suffix = f'-v{n+1}' if count > 1 else ''
