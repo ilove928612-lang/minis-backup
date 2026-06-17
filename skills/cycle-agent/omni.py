@@ -1601,6 +1601,7 @@ def cmd_gen_image(args):
         print('  --size WxH        自定义尺寸 (如 1920x1080)')
         print('  --enhance          扩写/优化 prompt (中英文均适用)')
         print('  --no-enhance       跳过自动扩写')
+        print('  --dry-run           只看最终 prompt，不调 API')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
@@ -1635,6 +1636,7 @@ def cmd_gen_image(args):
     select_idx = None
     no_enhance = False
     force_enhance = False
+    dry_run = False
     style_name = None
     clean_args = []
     i = 0
@@ -1658,6 +1660,8 @@ def cmd_gen_image(args):
             no_enhance = False; force_enhance = True; i += 1; continue
         if args[i] in ('--no-enhance', '--raw'):
             no_enhance = True; i += 1; continue
+        if args[i] in ('--dry-run', '--show-prompt'):
+            dry_run = True; i += 1; continue
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
@@ -1734,6 +1738,12 @@ def cmd_gen_image(args):
             print(f'  ⚠️ 未知风格: {style_name}，可用: {", ".join(sorted(STYLE_MAP.keys()))}')
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:60].strip('-') or 'gen-image'
     results = []
+    # 打印最终 prompt（出图前透明展示）
+    print(f'  最终 prompt ({len(prompt)}字):')
+    print(f'    {prompt[:120]}...' if len(prompt) > 120 else f'    {prompt}')
+    if dry_run:
+        print(f'  [--dry-run 模式，跳过 API 调用]')
+        return
     for n in range(count):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
