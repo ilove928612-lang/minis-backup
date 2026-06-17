@@ -1584,38 +1584,54 @@ def cmd_generate(args):
     print(f'\n✅ 结果已写入: {gen_path}')
 
 def cmd_gen_image(args):
-    """直接根据 prompt 生图，不依赖项目目录。支持 --count N 多张变体"""
+    """直接根据 prompt 生图。支持 --count N / --size WxH / --project <目录>"""
     if not args:
-        print('用法: omni.py gen-image <prompt> [--count N]')
-        print('例: omni.py gen-image "A cute cat, digital art, high quality"')
+        print('用法: omni.py gen-image <prompt> [--count N] [--size WxH] [--project <目录>]')
+        print('例: omni.py gen-image "A cute cat, digital art"')
         print('     omni.py gen-image "futuristic city" --count 4')
+        print('     omni.py gen-image "产品海报" --size 1920x1080')
+        print('     omni.py gen-image "分镜画面" --project /var/minis/workspace/omni-projects/xxx')
         return
     count = 1
+    size = '1024x768'
+    project_dir = None
     clean_args = []
     i = 0
     while i < len(args):
         if args[i] in ('--count', '-n') and i + 1 < len(args):
             try:
-                count = min(max(int(args[i+1]), 1), 6)
-                i += 2
-                continue
-            except ValueError:
-                pass
+                count = min(max(int(args[i+1]), 1), 6); i += 2; continue
+            except ValueError: pass
+        if args[i] in ('--size', '-s') and i + 1 < len(args):
+            s = args[i+1]
+            if re.match(r'^\d+x\d+$', s):
+                size = s; i += 2; continue
+        if args[i] in ('--project', '-p') and i + 1 < len(args):
+            project_dir = args[i+1]; i += 2; continue
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
+    if project_dir:
+        proj = safe_project_path(project_dir)
+        (proj / 'outputs').mkdir(exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-image'
     results = []
     for n in range(count):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, '1024x768')
+        path, err = gen_image(prompt, out_path, size)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
+            if project_dir:
+                from shutil import copy2
+                proj = safe_project_path(project_dir)
+                proj_path = proj / 'outputs' / out_path.name
+                copy2(path, proj_path)
+                print(f'  📦 已同步到项目: {proj_path}')
         else:
             print(f'  ❌ {err}')
             break
