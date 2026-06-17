@@ -1507,12 +1507,15 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
 
 
 def cmd_generate(args):
-    if not args:
-        print('用法: omni.py generate <项目目录> [shot|A|B|C|all]')
+    if not args or args[0] in ('--help', '-h'):
+        print('用法: omni.py generate <项目目录> [shot|A|B|C|all] [--dry-run]')
         print('例: omni.py generate /var/minis/workspace/omni-projects/产品海报设计 A')
         print('     omni.py generate /var/minis/workspace/omni-projects/写一个30秒短视频分镜 shot-1')
         print('     omni.py generate /var/minis/workspace/omni-projects/写一个30秒短视频分镜 all')
         return
+    dry_run = '--dry-run' in args
+    if dry_run:
+        args = [a for a in args if a != '--dry-run']
     project = safe_project_path(args[0])
     domain_id = detect_scaffold_domain(project)
     if domain_id not in ('creative', 'film'):
@@ -1560,10 +1563,10 @@ def cmd_generate(args):
     direction = args[1].lower() if len(args) > 1 and not gen_all else None
     if domain_id == 'film':
         labels = [f'shot-{i+1}' for i in range(len(prompts))]
-        indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i] == direction)]
+        indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i].lower() == direction)]
     else:
         labels = ['A', 'B', 'C'][:len(prompts)]
-        indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i] == direction)]
+        indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i].lower() == direction)]
     if not indices:
         avail = ', '.join(labels[:8])
         print(f'指定方向不存在。可用: {avail}' + (' / all' if len(labels) > 1 else ''))
@@ -1572,14 +1575,26 @@ def cmd_generate(args):
     attach.mkdir(exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', project.name)[:40]
     results = []
+    is_video = domain_id == 'film'
+    ext = '.mp4' if is_video else '.png'
     for i in indices:
         label = labels[i]
-        out_path = attach / f'{slug}-{label}.png'
-        print(f'🎨 生成 {out_path.name}...')
-        path, err = gen_image(prompts[i], out_path, '1024x768')
+        out_path = attach / f'{slug}-{label}{ext}'
+        icon = '🎬' if is_video else '🎨'
+        print(f'{icon} 生成 {out_path.name}...')
+        if dry_run:
+            prompt_snippet = prompts[i][:80]
+            print(f'  prompt: {prompt_snippet}...')
+            print(f'  [--dry-run 跳过]')
+            continue
+        if is_video:
+            path, err = gen_video(prompts[i], out_path, num_frames=24)
+        else:
+            path, err = gen_image(prompts[i], out_path, '1024x768')
         if path:
             results.append((label, path))
-            print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
+            sz = path.stat().st_size
+            print(f'  ✅ {path.name} ({sz//1024}KB)')
         else:
             results.append((label, None))
             print(f'  ❌ {err}')
@@ -1812,7 +1827,10 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
         data = json.loads(r.stdout)
         if 'error' in data:
             return None, f'API 错误: {data["error"].get("message","未知")}'
-        task_id = data.get('data', [{}])[0].get('id', '')
+        task_data = data.get('data')
+        if not task_data or not isinstance(task_data, list) or len(task_data) == 0:
+            return None, f'无任务数据, 响应: {r.stdout[:200]}'
+        task_id = task_data[0].get('id', '')
         if not task_id:
             return None, f'无任务 ID, 响应: {r.stdout[:200]}'
         print(f'  task created: {task_id[:16]}...')
@@ -1826,8 +1844,11 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
             if r2.returncode != 0:
                 continue
             d2 = json.loads(r2.stdout)
-            status = d2.get('data', [{}])[0].get('status', 'unknown')
-            video_url = d2.get('data', [{}])[0].get('url', '')
+            task_data2 = d2.get('data')
+            if not task_data2 or not isinstance(task_data2, list) or len(task_data2) == 0:
+                continue
+            status = task_data2[0].get('status', 'unknown')
+            video_url = task_data2[0].get('url', '')
             print(f'  poll {attempt+1}: {status}' + (f' -> url ok' if video_url else ''))
             if status == 'succeeded' and video_url:
                 break
