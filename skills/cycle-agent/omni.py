@@ -518,15 +518,52 @@ def inspect_project(root, ptype='auto'):
     lines.append('3. 修复后进入 Phase 5 验证。')
     return '\n'.join(lines)
 
+
+def render_inspect_html(markdown_text, title='Omni Inspect Report'):
+    import html as _html
+    body = []
+    in_code = False
+    for line in markdown_text.splitlines():
+        if line.startswith('```'):
+            body.append('<pre><code>' if not in_code else '</code></pre>')
+            in_code = not in_code
+            continue
+        if in_code:
+            body.append(_html.escape(line))
+            continue
+        esc = _html.escape(line)
+        if line.startswith('# '):
+            body.append('<h1>' + esc[2:] + '</h1>')
+        elif line.startswith('## '):
+            body.append('<h2>' + esc[3:] + '</h2>')
+        elif line.startswith('### '):
+            cls = 'issue'
+            if '[P0]' in line: cls = 'p0'
+            elif '[P1]' in line: cls = 'p1'
+            elif '[P2]' in line: cls = 'p2'
+            elif '[P3]' in line: cls = 'p3'
+            body.append('<h3 class="' + cls + '">' + esc[4:] + '</h3>')
+        elif line.startswith('- '):
+            body.append('<div class="li">• ' + esc[2:] + '</div>')
+        elif line.strip() == '':
+            body.append('<br>')
+        else:
+            body.append('<p>' + esc + '</p>')
+    css = """
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0b0d12;color:#d6deff;margin:0;padding:18px;line-height:1.55;max-width:900px}
+h1{font-size:26px;color:#fff} h2{font-size:19px;color:#9db2ff;border-bottom:1px solid #26304a;padding-bottom:6px;margin-top:28px} h3{padding:10px;border-radius:8px;background:#172033}
+.p0{border-left:5px solid #ff4d4d}.p1{border-left:5px solid #ff9f40}.p2{border-left:5px solid #ffd24d}.p3{border-left:5px solid #6aa7ff}
+.li{margin:6px 0;padding:6px 10px;background:#111827;border-radius:6px} code,pre{background:#111827;color:#c7e6ff;border-radius:8px;padding:10px;overflow:auto} p{color:#cbd5e1}
+"""
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + _html.escape(title) + '</title><style>' + css + '</style></head><body>' + ''.join(body) + '</body></html>'
+
 def cmd_inspect(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
-        print('审查项目目录结构、识别问题、给出修复建议。')
+        print('审查项目目录结构、识别问题、给出修复建议。自动生成 Markdown + HTML 报告。')
         print('例:')
         print('  inspect /var/minis/skills/cycle-agent')
         print('  inspect /var/minis/skills/cycle-agent --type python')
-        return
-        print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
         return
     raw = args[0]
     ptype = 'auto'
@@ -541,8 +578,11 @@ def cmd_inspect(args):
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', root.name)[:50] or 'project'
     out = out_dir / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{slug}.md"
     out.write_text(report, encoding='utf-8')
+    html_out = out.with_suffix('.html')
+    html_out.write_text(render_inspect_html(report, root.name), encoding='utf-8')
     print(report)
     print(f"\n✅ 已写入: {out}")
+    print(f"🌐 HTML: {html_out}")
 
 
 def slugify_name(text):
@@ -1543,7 +1583,7 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard'):
+def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard', seed=None, steps=None, cfg_scale=None):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
@@ -1551,6 +1591,12 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
     params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
+    if seed is not None:
+        params['seed'] = seed
+    if steps is not None:
+        params['steps'] = steps
+    if cfg_scale is not None:
+        params['cfg_scale'] = cfg_scale
     payload = json.dumps(params)
     max_retries = 3
     for attempt in range(max_retries):
@@ -1736,6 +1782,9 @@ def cmd_gen_image(args):
         print('  --negative NEG     反提示词 (不希望出现的内容)')
         print('  --save <目录>       保存到项目 (--project 的简写)')
         print('  --model NAME        生图模型 (默认 agnes-image-2.1-flash)')
+        print('  --seed N           随机种子 (固定可复现)')
+        print('  --steps N           采样步数 (1-100, 默认 API 自动)')
+        print('  --cfg-scale F      提示词引导强度 (1.0-30.0)')
         print('  --quality HD        画质: hd/standard (默认 standard)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --project <目录>   输出同步到项目目录')
@@ -1773,6 +1822,9 @@ def cmd_gen_image(args):
     force_enhance = False
     dry_run = False
     negative_prompt = ""
+    seed = None
+    steps = None
+    cfg_scale = None
     quality = 'standard'
     model_name = 'agnes-image-2.1-flash'
     style_name = None
@@ -1808,6 +1860,15 @@ def cmd_gen_image(args):
             dry_run = True; i += 1; continue
         if args[i] in ('--negative', '-neg') and i + 1 < len(args):
             negative_prompt = args[i+1]; i += 2; continue
+        if args[i] in ('--seed',) and i + 1 < len(args):
+            try: seed = max(int(args[i+1]), 1); i += 2; continue
+            except ValueError: pass
+        if args[i] in ('--steps',) and i + 1 < len(args):
+            try: steps = min(max(int(args[i+1]), 1), 100); i += 2; continue
+            except ValueError: pass
+        if args[i] in ('--cfg-scale', '--cfg') and i + 1 < len(args):
+            try: cfg_scale = min(max(float(args[i+1]), 1.0), 30.0); i += 2; continue
+            except ValueError: pass
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
@@ -1894,7 +1955,7 @@ def cmd_gen_image(args):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality)
+        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
