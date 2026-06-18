@@ -11,6 +11,8 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
   commit         智能提交 (分析变更→消息→提交)
+  commit-push    提交并推送到远程
+  pr             创建 Pull Request
   changelog      从 Git 历史生成 CHANGELOG.md
   version        查看版本/提交数/代码统计
   review         审查当前变更 (diff+安全)
@@ -31,10 +33,10 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
 
 import json
 import os
-from datetime import datetime
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 MINIS = Path('/var/minis')
@@ -264,6 +266,46 @@ def cmd_commit():
     print(f'  {"OK" if cmt_r.returncode == 0 else "FAIL: " + cmt_r.stderr[:100]}')
 
 
+def cmd_commit_push():
+    """提交并推送到远程"""
+    cmd_commit()
+    remote = subprocess.run(['git', 'remote'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    remotes = [r for r in remote.stdout.splitlines() if r.strip()]
+    if not remotes: print('  no remote'); return
+    br = subprocess.run(['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip() or 'master'
+    for rmt in remotes:
+        p = subprocess.run(['git', 'push', rmt, br], cwd=str(MINIS), capture_output=True, text=True, timeout=30)
+        print(f'  {'OK' if p.returncode==0 else "FAIL"}: git push {rmt} {br}')
+
+
+def cmd_pr():
+    """创建 Pull Request"""
+    br = subprocess.run(['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip()
+    last = subprocess.run(['git', 'log', '-1', '--pretty=%B'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    title = last.stdout.strip().split('\n')[0][:72] if last.stdout.strip() else 'update'
+    gh = subprocess.run(['which', 'gh'], capture_output=True, text=True, timeout=5)
+    if gh.returncode == 0:
+        r = subprocess.run(['gh', 'pr', 'create', '--title', title, '--body', title], cwd=str(MINIS), capture_output=True, text=True, timeout=30)
+        print(f'  PR: {r.stdout.strip() if r.returncode==0 else r.stderr[:100]}'); return
+    token = os.environ.get('GITHUB_TOKEN', '')
+    if not token:
+        c = subprocess.run(['git', 'config', '--get', 'github.token'], capture_output=True, text=True, timeout=5); token = c.stdout.strip()
+    if not token: print(f'  need GITHUB_TOKEN or gh CLI. branch={br} title={title}'); return
+    import json as _json
+    import re as _re
+    import urllib.request as _ur
+    url = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip()
+    m = _re.search(r'github\.com[:/](.+)/(.+?)\.git', url)
+    if not m: print('  not a GitHub repo'); return
+    data = _json.dumps({'title':title,'head':br,'base':'master','body':title}).encode()
+    req = _ur.Request(f'https://api.github.com/repos/{m.group(1)}/{m.group(2)}/pulls', data=data,
+                      headers={'Authorization':f'token {token}','Content-Type':'application/json'}, method='POST')
+    try:
+        resp = _ur.urlopen(req, timeout=30)
+        print(f'  PR #{_json.loads(resp.read()).get("number","?")}')
+    except Exception as e: print(f'  API fail: {e}')
+
+
 def cmd_review():
     """审查当前变更"""
     r = subprocess.run(['git', 'status', '--short'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
@@ -287,7 +329,7 @@ def cmd_changelog():
                       cwd=str(MINIS), capture_output=True, text=True, timeout=15)
     commits = r.stdout.splitlines()
     if not commits: print('  no commits'); return
-    
+
     groups = {'feat': [], 'fix': [], 'refactor': [], 'docs': [], 'toolchain': [], 'other': []}
     keywords = {'feat': ['新增','添加','add','feat','feature','gen-'],
                 'fix': ['修复','fix','修','bug'],
@@ -301,7 +343,7 @@ def cmd_changelog():
             if any(k.lower() in msg.lower() for k in kws):
                 cat = group; break
         groups[cat].append(msg[:72])
-    
+
     lines = ['# CHANGELOG', '', f'> 自动生成于 {datetime.now().strftime("%Y-%m-%d %H:%M")}', '']
     cat_names = {'feat':'🚀 新功能','fix':'🐛 修复','refactor':'🔧 重构','docs':'📖 文档','toolchain':'🛠️ 工具链','other':'📌 其他'}
     for cat, name in cat_names.items():
@@ -310,7 +352,7 @@ def cmd_changelog():
             for m in groups[cat][:30]:
                 lines.append(f'- {m}')
             lines.append('')
-    
+
     lines.append(f'---\n合计 {len(commits)} 次提交\n')
     changelog = MINIS / 'CHANGELOG.md'
     changelog.write_text('\n'.join(lines) + '\n', encoding='utf-8')
@@ -327,12 +369,12 @@ def cmd_version():
                 ver = line.split('=')[-1].strip().strip('"').strip("'")
                 print(f'  📦 当前版本: {ver}')
                 break
-    
+
     try:
         r = subprocess.run(['git', 'log', '--oneline'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
         print(f'  📊 提交数: {len(r.stdout.splitlines())}')
     except: pass
-    
+
     total = sum(f.stat().st_size for f in CYCLE.glob('*.py') if f.is_file())
     print(f'  📏 cycle-agent: {total//1024}KB / {len(list(CYCLE.glob("*.py")))} 个文件')
 
@@ -351,18 +393,18 @@ def cmd_hook():
     args_list = sys.argv[sys.argv.index('hook') + 1:] if 'hook' in sys.argv else []
     sub_cmd = args_list[0] if args_list else 'status'
     hook_py = CYCLE / 'hooks' / 'hooks.py'
-    
+
     if sub_cmd in ('status', 'info'):
         r = subprocess.run([sys.executable, str(hook_py), 'status'], capture_output=True, text=True, timeout=10)
         print(r.stdout)
         return
-    
+
     if sub_cmd == 'install':
         target = args_list[1] if len(args_list) > 1 else 'precommit'
         r = subprocess.run([sys.executable, str(hook_py), 'install', target], capture_output=True, text=True, timeout=10)
         print(r.stdout or r.stderr[:200])
         return
-    
+
     if sub_cmd == 'rules':
         rules_dir = CYCLE / 'hooks' / 'rules'
         rules = sorted(rules_dir.glob('*.md')) if rules_dir.exists() else []
@@ -388,7 +430,7 @@ def cmd_hook():
         else:
             print('  📋 暂无规则文件')
         return
-    
+
     if sub_cmd == 'create':
         name = args_list[1] if len(args_list) > 1 else 'custom-rule'
         rules_dir = CYCLE / 'hooks' / 'rules'
@@ -398,8 +440,8 @@ def cmd_hook():
         path.write_text(template, encoding='utf-8')
         print(f'  ✅ 规则已创建: {path}')
         return
-    
-    print(f'  Hook 子命令: status / install / rules / create <name>')
+
+    print('  Hook 子命令: status / install / rules / create <name>')
 
 
 def cmd_format():
@@ -663,6 +705,8 @@ def main():
         'version': cmd_version,
         'hook': cmd_hook,
         'commit': cmd_commit,
+        'commit-push': cmd_commit_push,
+        'pr': cmd_pr,
         'review': cmd_review,
         'precommit': cmd_precommit,
         'clean': cmd_clean,
