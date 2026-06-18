@@ -1602,14 +1602,18 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
 
 def cmd_generate(args):
     if not args or args[0] in ('--help', '-h'):
-        print('用法: omni.py generate <项目目录> [shot|A|B|C|all] [--dry-run]')
+        print('用法: omni.py generate <项目目录> [shot|A|B|C|all] [--auto] [--dry-run]')
         print('例: omni.py generate /var/minis/workspace/omni-projects/产品海报设计 A')
         print('     omni.py generate /var/minis/workspace/omni-projects/写一个30秒短视频分镜 shot-1')
         print('     omni.py generate /var/minis/workspace/omni-projects/写一个30秒短视频分镜 all')
+        print('     omni.py generate /var/minis/workspace/omni-projects/产品海报设计 --auto')
         return
+    auto_mode = '--auto' in args
     dry_run = '--dry-run' in args
     if dry_run:
         args = [a for a in args if a != '--dry-run']
+    if auto_mode:
+        args = [a for a in args if a != '--auto']
     gen_model = None
     clean_gen_args = []
     gi = 0
@@ -1650,7 +1654,6 @@ Each prompt should be 50-100 words, include visual style, composition, lighting,
             print(f'📝 从 brief.md 用 LLM 生成 3 个方向 prompt...')
             result = llm_enhance_prompt(llm_prompt)
             if result:
-                import re
                 blocks = re.findall(r'[ABC]:\s*(.*?)(?=\n[ABC]:|\Z)', result, re.DOTALL)
                 if len(blocks) >= 3:
                     prompts = [b.strip() for b in blocks[:3]]
@@ -1680,7 +1683,6 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
             print(f'📝 从 brief.md 用 LLM 生成 7 镜 prompt...')
             result = llm_enhance_prompt(llm_prompt)
             if result:
-                import re
                 blocks = re.findall(r'shot-\d+:\s*(.*?)(?=\nshot-\d+:|\Z)', result, re.DOTALL)
                 if len(blocks) >= 7:
                     prompts = [b.strip() for b in blocks[:7]]
@@ -1700,7 +1702,7 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
             plines.append(f'\n## {"方向 " + labels[i] if domain_id == "creative" else labels[i]}\n')
             plines.append('```text\n' + p + '\n```\n')
         (project / 'prompts.md').write_text(''.join(plines), encoding='utf-8')
-    gen_all = len(args) == 1 or any(a.lower() == 'all' for a in args)
+    gen_all = len(args) == 1 or auto_mode or any(a.lower() == 'all' for a in args)
     direction = args[1].lower() if len(args) > 1 and not gen_all else None
     if domain_id == 'film':
         labels = [f'shot-{i+1}' for i in range(len(prompts))]
@@ -1784,6 +1786,7 @@ def cmd_gen_image(args):
         print('  --quality HD        画质: hd/standard (默认 standard)')
         print('  --strength F       图生图强度 0.1-1.0 (默认 0.8, 需 --image)')
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
+        print('  --compare <风格列表> 多风格对比 (逗号分隔, 如 ghibli,cyberpunk,anime)')
         print('  --image <路径>      参考图片路径 (图生图/变体)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
@@ -1818,6 +1821,7 @@ def cmd_gen_image(args):
     select_idx = None
     image_path = None
     image_strength = 0.8
+    compare_styles = None
     no_enhance = False
     force_enhance = False
     dry_run = False
@@ -1865,6 +1869,9 @@ def cmd_gen_image(args):
             from_file = args[i+1]; i += 2; continue
         if args[i] in ('--image', '-i') and i + 1 < len(args):
             image_path = args[i+1]; i += 2; continue
+        if args[i] in ('--compare',) and i + 1 < len(args):
+            compare_styles = [s.strip() for s in args[i+1].split(',') if s.strip()]
+            i += 2; continue
         if args[i] in ('--strength',) and i + 1 < len(args):
             try: image_strength = min(max(float(args[i+1]), 0.1), 1.0); i += 2; continue
             except ValueError: pass
@@ -2059,6 +2066,40 @@ def cmd_gen_image(args):
     # 打印最终 prompt（出图前透明展示）
     print(f'  最终 prompt ({len(prompt)}字):')
     print(f'    {prompt[:120]}...' if len(prompt) > 120 else f'    {prompt}')
+    if compare_styles:
+        sm = {'ghibli':'Studio Ghibli style','cyberpunk':'cyberpunk style','anime':'anime style','ink-wash':'Chinese ink wash','oil-painting':'oil painting','pixel':'pixel art','vintage':'vintage photo','cinematic':'cinematic','steampunk':'steampunk','ukiyo-e':'ukiyo-e','sketch':'sketch','minimal':'minimalist','watercolor':'watercolor','dark-fantasy':'dark fantasy'}
+        print(f'🎨 对比模式: {len(compare_styles)} 种风格')
+        orig_prompt = prompt
+        results = []
+        base_slug = slug
+        for st in compare_styles:
+            style_desc = sm.get(st)
+            if not style_desc: print(f'  ⚠️ 未知风格: {st}'); continue
+            if dry_run:
+                styled_prompt = f'{orig_prompt}, {style_desc}'
+                print(f'  [{st}] prompt ({len(styled_prompt)}字): {styled_prompt[:80]}...')
+                continue
+            styled_prompt = f'{orig_prompt}, {style_desc}'
+            out_path = attach / f'{base_slug}-{st}.png'
+            print(f'  [{st}] 生成 {out_path.name}...')
+            path, err = gen_image(styled_prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale, image_path, image_strength)
+            if path:
+                results.append((st, path))
+                print(f'    OK ({path.stat().st_size//1024}KB)')
+                if project_dir:
+                    from shutil import copy2
+                    copy2(path, proj / 'outputs' / out_path.name)
+            else:
+                print(f'    FAIL: {err[:60]}')
+        if results:
+            print(f'\n=== 对比结果 ({len(results)} 张) ===')
+            for st, path in results:
+                print(f'  [{st}] ![对比]({minis_url(path)})')
+        if dry_run:
+            print(f'\n对比预览完成 ({len(compare_styles)} 种风格) — 移除以真实出图')
+        else:
+            print(f'\n对比完成: {len(results)}/{len(compare_styles)} 张')
+        return
     if dry_run:
         print(f'  [--dry-run 模式，跳过 API 调用]')
         return
