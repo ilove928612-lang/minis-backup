@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "minis"
+version = "1.0.0"
+description = "Minis - Android 本地 AI Agent 工作台"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5",
+    "bandit>=1.7",
+]
+test = [
+    "pytest>=7",
+    "pytest-cov>=4",
+]
+
+[tool.ruff]
+# 基于 Claude Code 的 ruff 配置
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle 错误
+    "F",   # pyflakes
+    "I",   # import 排序
+    "N",   # 命名规范
+    "W",   # pycodestyle 警告
+    "UP",  # pyupgrade (Python 新语法)
+    "S",   # 安全 (bandit 规则子集)
+    "B",   # bugbear
+    "SIM", # simplify 简化
+]
+ignore = [
+    "E501",  # 行长 120 已配
+    "S101",  # assert 在测试中允许
+]
+
+[tool.ruff.format]
+quote-style = "single"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.bandit]
+# 安全扫描配置
+exclude_dirs = ["tests", ".git", "node_modules", "__pycache__"]
+skips = ["B101"]  # 允许 assert
+
+[tool.pytest.ini_options]
+testpaths = ["skills/cycle-agent/tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
+
+[project.scripts]
+# 当 pip install -e . 后可用
+omni = "skills.cycle-agent.omni:main"
