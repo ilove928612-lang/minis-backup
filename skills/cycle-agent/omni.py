@@ -1821,6 +1821,7 @@ def cmd_gen_image(args):
         print('  --cfg-scale F      提示词引导强度 (1.0-30.0)')
         print('  --quality HD        画质: hd/standard (默认 standard)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
+        print('  --from-file <路径>  从文件读取 prompt (一行一条)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
         print('  gen-image "一只柯基"')
@@ -1862,6 +1863,7 @@ def cmd_gen_image(args):
     quality = 'standard'
     model_name = 'agnes-image-2.1-flash'
     style_name = None
+    from_file = None
     clean_args = []
     i = 0
     while i < len(args):
@@ -1886,6 +1888,8 @@ def cmd_gen_image(args):
         if args[i] in ('--select', '-sel') and i + 1 < len(args):
             try: select_idx = max(int(args[i+1]), 1); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--from-file', '-f') and i + 1 < len(args):
+            from_file = args[i+1]; i += 2; continue
         if args[i] in ('--enhance', '-e'):
             no_enhance = False; force_enhance = True; i += 1; continue
         if args[i] in ('--no-enhance', '--raw'):
@@ -1911,6 +1915,47 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
+    
+    # --from-file: 从文件读取多个 prompt，一行一条
+    if from_file:
+        fp = Path(from_file)
+        if not fp.exists():
+            print(f'  file not found: {from_file}')
+            return
+        file_prompts = [l.strip() for l in fp.read_text(encoding='utf-8', errors='ignore').splitlines() if l.strip()]
+        if not file_prompts:
+            print(f'  no prompts in file')
+            return
+        style_desc = None
+        if style_name:
+            sm = {'ghibli':'Studio Ghibli style','cyberpunk':'cyberpunk style','anime':'anime style','ink-wash':'Chinese ink wash','oil-painting':'oil painting style','pixel':'pixel art','vintage':'vintage photograph','cinematic':'cinematic style','steampunk':'steampunk style','ukiyo-e':'ukiyo-e style','sketch':'pencil sketch'}
+            style_desc = sm.get(style_name)
+            if style_desc:
+                file_prompts = [f'{p}, {style_desc}' for p in file_prompts]
+                print(f'  style: {style_name}')
+        print(f'  reading {len(file_prompts)} prompts from {fp.name}')
+        slug_base = fp.stem[:40]
+        results = []
+        for idx, p in enumerate(file_prompts):
+            label = f'{slug_base}-{idx+1}'
+            out_path = attach / f'{label}.png'
+            print(f'  [{idx+1}/{len(file_prompts)}] {label}...')
+            path, err = gen_image(p, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale)
+            if path:
+                results.append((label, path))
+                print(f'    OK ({path.stat().st_size//1024}KB)')
+            else:
+                print(f'    FAIL: {err[:60]}')
+            if project_dir and path:
+                from shutil import copy2
+                copy2(path, proj / 'outputs' / out_path.name)
+        if results:
+            print()
+            for label, path in results:
+                print(f'  ![label]({minis_url(path)})')
+        print(f'done: {len(results)}/{len(file_prompts)}')
+        return
+    
     # --select N: 从项目 prompts.md 提取第 N 个 prompt
     if select_idx is not None:
         if not project_dir:
