@@ -82,15 +82,19 @@ def cmd_screen():
     # Dump 屏幕
     dump = run(A11Y + ['ui', 'dump'])
     if dump.get('ok'):
-        data = dump['data']
+        data = dump.get('data', {})
+        if not data:
+            print('📄 屏幕文本: (无数据)')
+            return
         # 提取文本
         texts = []
         def extract(nodes):
             for n in (nodes or []):
-                t = n.get('text', '')
-                if t:
-                    texts.append(t)
-                extract(n.get('children', []))
+                if isinstance(n, dict):
+                    t = n.get('text', '') or n.get('contentDescription', '')
+                    if t:
+                        texts.append(t)
+                    extract(n.get('children', []))
         extract([data] if isinstance(data, dict) else data)
         
         # 去重取前 60
@@ -116,6 +120,9 @@ def cmd_screen():
 
 def cmd_tap(target_text):
     """点击包含文字的元素"""
+    if not target_text.strip():
+        print('❌ 请输入要点击的文字: cu tap <文本>')
+        return
     r = run(A11Y + ['tap', 'text', target_text])
     if r.get('ok'):
         print(f'👆 已点击: "{target_text}"')
@@ -126,6 +133,9 @@ def cmd_tap(target_text):
 
 def cmd_tap_xy(x, y):
     """点击坐标"""
+    if x == 0 and y == 0:
+        print('❌ 请输入有效坐标: cu tap-xy <x> <y>')
+        return
     r = run(A11Y + ['tap', 'xy', str(x), str(y)])
     if r.get('ok'):
         print(f'👆 已点击坐标 ({x}, {y})')
@@ -135,6 +145,9 @@ def cmd_tap_xy(x, y):
 
 def cmd_type(text):
     """输入文字"""
+    if not text.strip():
+        print('❌ 请输入要输入的文字: cu type <文本>')
+        return
     r = run(A11Y + ['input', 'text', text])
     if r.get('ok'):
         print(f'⌨️ 已输入: "{text}"')
@@ -201,8 +214,6 @@ def summarize_screen(dump_data):
 
 def llm_analyze_screen(summary, instruction):
     """调用 LLM 分析屏幕并决定下一步操作"""
-    import subprocess as _sp, tempfile, os, json as _json
-    
     clickable_str = '\n'.join(f"  [{c['x']},{c['y']}] {c['text']} ({c['class']})" for c in summary['clickable'])
     texts_str = '\n'.join(f"  {t}" for t in summary['texts'])
     
@@ -228,7 +239,7 @@ Decide the next action. Reply in JSON format with ONE of these structures:
 
 Reply ONLY the JSON, no other text."""
     
-    payload = _json.dumps({
+    payload = json.dumps({
         'messages': [
             {'role': 'system', 'content': 'You are a Computer Use agent. Reply ONLY valid JSON.'},
             {'role': 'user', 'content': prompt}
@@ -237,16 +248,14 @@ Reply ONLY the JSON, no other text."""
     f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
     f.write(payload); f.close()
     try:
-        r = _sp.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
                     capture_output=True, text=True, timeout=60)
         if r.returncode == 0:
-            d = _json.loads(r.stdout)
+            d = json.loads(r.stdout)
             text = d.get('text', '').strip()
-            # Extract JSON from response
-            import re as _re
-            match = _re.search(r'\{.*\}', text, re.DOTALL)
+            match = re.search(r'\{.*\}', text, re.DOTALL)
             if match:
-                return _json.loads(match.group(0))
+                return json.loads(match.group(0))
     finally:
         if os.path.exists(f.name): os.unlink(f.name)
     return None
@@ -254,10 +263,14 @@ Reply ONLY the JSON, no other text."""
 
 def cmd_cu(instruction):
     """自治模式：截图→分析→操作→确认→循环"""
+    if not instruction.strip():
+        print('❌ 请输入指令: cu "<指令>"')
+        return
     if not check_service():
         return
     
     max_steps = 10
+    fail_count = 0
     step = 0
     result = None
     
@@ -325,6 +338,12 @@ def cmd_cu(instruction):
         
         if not success:
             print(f'  ⚠️ 操作可能失败')
+            fail_count += 1
+            if fail_count >= 3:
+                print(f'  ❌ 连续 {fail_count} 次失败，终止执行')
+                break
+        else:
+            fail_count = 0
         
         time.sleep(1)  # 等待 UI 更新
     
