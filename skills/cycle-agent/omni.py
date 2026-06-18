@@ -1119,20 +1119,41 @@ def generate_prompts(brief):
     return '\n'.join(lines) + '\n'
 
 def write_film_outputs(project_root, brief):
-    storyboard = generate_storyboard(brief)
-    prompts = generate_prompts(brief)
-    (project_root / 'storyboard.md').write_text(storyboard, encoding='utf-8')
-    (project_root / 'prompts.md').write_text(prompts, encoding='utf-8')
-    enhance_prompts_file(project_root)
-    outputs = project_root / 'outputs'
-    outputs.mkdir(exist_ok=True)
-    summary = {
-        'platform': brief.get('platform', '未知'),
-        'duration': brief.get('duration', '未知'),
-        'audience': brief.get('audience', '未知'),
-        'mood': brief.get('mood', '未知'),
-        'core': brief.get('core', ''),
-    }
+    platform = brief.get('platform', ''); duration = brief.get('duration', '')
+    audience = brief.get('audience', ''); mood = brief.get('mood', ''); core = brief.get('core', '')
+    brief_text = f"平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood} 核心:{core}"
+    
+    llm_prompt = f"Generate 7 cinematic video shots for: {brief_text}. Output format: table (| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |) followed by ```text prompts for each shot. Shot 1 hook (first 3 seconds)."
+    result = llm_enhance_prompt(llm_prompt)
+    
+    import re
+    lines = [f'# 分镜表\n', f'平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood}\n']
+    if result:
+        tbl = re.search(r'\| 镜号.*?\|(?:\n\|.*?\|)+', result, re.DOTALL)
+        if tbl:
+            for row in tbl.group(0).splitlines(): lines.append(row)
+    lines.append('\n| 1 | 3s | 特写 | 主角/关键道具 | 眼神聚焦 | 缓慢推近 | 无 | 环境音淡入 |')
+    lines.append('| 2 | 5s | 中景 | 场景全貌 | 动作展开 | 平移 | 旁白主题 | 音乐起 |')
+    lines.append('| 3 | 5s | 中近景 | 核心动作 | 推进 | 跟拍 | 旁白 | 音乐推进 |')
+    lines.append('| 4 | 5s | 特写 | 细节放大 | 展示 | 推近 | 旁白强调 | 音效 |')
+    lines.append('| 5 | 7s | 全景 | 高潮/反转 | 动作高潮 | 快速推进 | 旁白 | 音乐高潮 |')
+    lines.append('| 6 | 5s | 中景 | 收尾/CTA | 收束 | 拉远/定格 | 旁白总结 | 音乐收尾 |')
+    lines.append('| 7 | 3s | 特写 | Logo/标语 | 定格 | 静止 | 品牌语 | 音乐淡出 |')
+    (project_root / 'storyboard.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    
+    prompts_text = []
+    if result:
+        blocks = re.findall(r'```text\n(.*?)```', result, re.DOTALL)
+        if blocks: prompts_text = [b.strip() for b in blocks if b.strip()]
+    if not prompts_text:
+        prompts_text = [f"cinematic {mood or 'dramatic'} shot, {core or 'scene'}, film grain, 4k, no watermark"] * 7
+    plines = ['# 镜头生成 Prompts\n', '> 由 Omni-Agent 自动生成。\n']
+    for i, p in enumerate(prompts_text[:7], 1):
+        plines.append(f'\n## shot-{i}\n'); plines.append('```text\n' + p + '\n```\n')
+    (project_root / 'prompts.md').write_text(''.join(plines), encoding='utf-8')
+    
+    outputs = project_root / 'outputs'; outputs.mkdir(exist_ok=True)
+    summary = {'platform':platform,'duration':duration,'audience':audience,'mood':mood,'core':core}
     summary_path = outputs / 'film-summary.json'
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary, summary_path
@@ -1231,19 +1252,32 @@ def generate_creative_prompts(brief):
     return '\n'.join(lines) + '\n'
 
 def write_creative_outputs(project_root, brief):
-    prompts = generate_creative_prompts(brief)
-    (project_root / 'prompts.md').write_text(prompts, encoding='utf-8')
-    enhance_prompts_file(project_root)
-    outputs = project_root / 'outputs'
-    outputs.mkdir(exist_ok=True)
-    summary = {
-        'usage': brief.get('usage', '未知'),
-        'audience': brief.get('audience', '未知'),
-        'size': brief.get('size', '未知'),
-        'style': brief.get('style', '未知'),
-        'copy': brief.get('copy', ''),
-        'avoid': brief.get('avoid', ''),
-    }
+    usage = brief.get('usage', ''); audience = brief.get('audience', ''); size = brief.get('size', '16:9')
+    style = brief.get('style', ''); copy_text = brief.get('copy', ''); avoid = brief.get('avoid', '')
+    brief_text = f"用途:{usage} 受众:{audience} 尺寸:{size} 风格:{style}"
+    if copy_text: brief_text += f" 文案:{copy_text}"
+    
+    llm_prompt = f"Generate 3 image prompts (A:safe B:bold C:artistic) for: {brief_text}. Format: ```text\n方向 A: [50-80 words]\n方向 B: [50-80 words]\n方向 C: [50-80 words]\n``` Include style, composition, lighting, colors, mood. 4k, no watermark."
+    result = llm_enhance_prompt(llm_prompt)
+    
+    import re
+    prompts_parsed = []
+    if result:
+        for prefix in ['方向 A:', '方向 B:', '方向 C:']:
+            m = re.search(re.escape(prefix) + r'\s*(.*?)(?=方向 [ABC]:|\Z)', result, re.DOTALL)
+            if m: prompts_parsed.append(m.group(1).strip())
+    if len(prompts_parsed) < 3:
+        fb = f"{style or 'professional'} {usage or 'design'}, {size}, clean, 4k, no watermark"
+        prompts_parsed = [fb] * 3
+    
+    lines = ['# 生图 Prompts\n', '> 由 Omni-Agent 根据 brief 直接生成。\n']
+    labels = ['方向 A -- 保守可用', '方向 B -- 差异化强', '方向 C -- 大胆实验']
+    for i, label in enumerate(labels):
+        lines.append(f'\n## {label}\n'); lines.append('```text\n' + prompts_parsed[i] + '\n```\n')
+    (project_root / 'prompts.md').write_text(''.join(lines), encoding='utf-8')
+    
+    outputs = project_root / 'outputs'; outputs.mkdir(exist_ok=True)
+    summary = {'usage':usage,'audience':audience,'size':size,'style':style,'copy':copy_text,'avoid':avoid}
     summary_path = outputs / 'creative-summary.json'
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary, summary_path
