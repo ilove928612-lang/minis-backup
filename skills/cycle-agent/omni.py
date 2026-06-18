@@ -21,7 +21,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py gen-video <prompt>
   python3 omni.py exsearch <关键词>
   python3 omni.py cu <指令>
-  python3 omni.py mcp [--port 8080]
+  python3 omni.py mcp [--port 8080 | call <工具> | list]
   python3 omni.py tool <工具> [参数]
   python3 omni.py dev <命令> [参数]
   python3 omni.py shell
