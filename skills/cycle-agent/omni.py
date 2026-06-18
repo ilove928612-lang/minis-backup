@@ -24,7 +24,9 @@ Omni-Agent CLI — 统一入口
   python3 omni.py mcp [--port 8080]
   python3 omni.py tool <工具> [参数]
   python3 omni.py dev <命令> [参数]
+  python3 omni.py shell
 """
+
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
 from datetime import datetime
@@ -37,24 +39,28 @@ DASHBOARD = KB / 'dashboard.html'
 DOMAIN_INDEX = KB / 'prompts' / 'DOMAIN-INDEX.json'
 
 PHASES = {
-    1: ('诊断', ['报错','异常','失败','不工作','检查','体检','问题','root','cause','debug','bug']),
-    2: ('设计', ['设计','架构','方案','规划','蓝图','选型','design','architecture','plan']),
-    3: ('编码', ['实现','写代码','开发','代码','功能','execute','implement','code']),
-    4: ('审核', ['审核','审查','review','安全','漏洞','质量','风险','audit']),
-    5: ('验证', ['测试','验证','验收','通过','回归','test','verify','check']),
-    6: ('调试', ['调试','修复','定位','bug','fix','debug','崩溃']),
-    7: ('优化', ['优化','重构','性能','慢','精简','refactor','performance','optimize']),
-    8: ('知识库', ['总结','记录','沉淀','压缩','文档','知识','memory','docs','learn']),
+    1: ('诊断', ['报错', '异常', '失败', '不工作', '检查', '体检', '问题', 'root', 'cause', 'debug', 'bug']),
+    2: ('设计', ['设计', '架构', '方案', '规划', '蓝图', '选型', 'design', 'architecture', 'plan']),
+    3: ('编码', ['实现', '写代码', '开发', '代码', '功能', 'execute', 'implement', 'code']),
+    4: ('审核', ['审核', '审查', 'review', '安全', '漏洞', '质量', '风险', 'audit']),
+    5: ('验证', ['测试', '验证', '验收', '通过', '回归', 'test', 'verify', 'check']),
+    6: ('调试', ['调试', '修复', '定位', 'bug', 'fix', 'debug', '崩溃']),
+    7: ('优化', ['优化', '重构', '性能', '慢', '精简', 'refactor', 'performance', 'optimize']),
+    8: ('知识库', ['总结', '记录', '沉淀', '压缩', '文档', '知识', 'memory', 'docs', 'learn']),
 }
+
 
 def sh(cmd):
     args = shlex.split(cmd) if isinstance(cmd, str) else cmd
     return subprocess.run(args, cwd=str(ROOT), text=True, capture_output=True, timeout=60)
 
+
 def minis_url(path):
     """返回百分号编码的 minis:// URL，用于 Markdown 内联展示"""
     import urllib.parse
+
     return f'minis://attachments/{urllib.parse.quote(str(Path(path).name))}'
+
 
 def load_index():
     if not INDEX.exists():
@@ -63,9 +69,11 @@ def load_index():
             raise SystemExit(r.stdout + r.stderr)
     return json.loads(INDEX.read_text(encoding='utf-8'))
 
+
 def cmd_status_impl():
     r = sh('python3 healthcheck.py')
     print(r.stdout or r.stderr)
+
 
 def cmd_scan():
     r = sh('python3 capability-scanner.py --json')
@@ -75,13 +83,16 @@ def cmd_scan():
     else:
         print(r.stdout + r.stderr)
 
+
 def cmd_search(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py search <关键词>')
         print('双路搜索: 知识库 + external 参考文件。')
         print('例: search "debug bug" / search "review code"')
         return
-    r = subprocess.run(['python3', 'kb-retrieve.py', 'search', *args], cwd=str(ROOT), text=True, capture_output=True, timeout=60)
+    r = subprocess.run(
+        ['python3', 'kb-retrieve.py', 'search', *args], cwd=str(ROOT), text=True, capture_output=True, timeout=60
+    )
     print(r.stdout or r.stderr)
 
 
@@ -93,6 +104,7 @@ def load_domains():
     except Exception:
         return []
 
+
 def detect_domain(text):
     t = text.lower()
     best = None
@@ -101,6 +113,7 @@ def detect_domain(text):
         if score and (best is None or score > best[0]):
             best = (score, d)
     return best[1] if best else None
+
 
 def cmd_domains(args):
     if args and args[0] in ('--help', '-h'):
@@ -114,22 +127,22 @@ def cmd_domains(args):
         print('  domains                         # 列出全部')
         print('  domains "帮我分析 CSV 数据"       # 匹配')
         return
-    
+
     domains = load_domains()
     if args:
         d = detect_domain(' '.join(args))
         if d:
-            print(f"建议能力域: {d['name']} ({d['id']})")
-            print(f"模板: /var/minis/knowledge/prompts/{d['template']}")
+            print(f'建议能力域: {d["name"]} ({d["id"]})')
+            print(f'模板: /var/minis/knowledge/prompts/{d["template"]}')
             print('\n关键词: ' + ', '.join(d.get('keywords', [])[:12]))
         else:
             print('未匹配到已建模板能力域。当前有:')
             for x in domains:
-                print(f"- {x['name']} ({x['id']}) → {x['template']}")
+                print(f'- {x["name"]} ({x["id"]}) → {x["template"]}')
         return
     print('已建能力域模板:')
     for d in domains:
-        print(f"- {d['name']} ({d['id']}) → knowledge/prompts/{d['template']}")
+        print(f'- {d["name"]} ({d["id"]}) → knowledge/prompts/{d["template"]}')
 
 
 def cmd_template(args):
@@ -156,11 +169,12 @@ def cmd_template(args):
         print('未匹配到模板。可用: security / data / creative')
         return
     path = KB / 'prompts' / d['template']
-    print(f"# {d['name']}模板 — {path}\n")
+    print(f'# {d["name"]}模板 — {path}\n')
     try:
         print(path.read_text(encoding='utf-8'))
     except Exception as e:
         print(f'读取失败: {e}')
+
 
 def detect_phase(text):
     t = text.lower()
@@ -177,9 +191,10 @@ def detect_phase(text):
         scores.sort(reverse=True)
         return scores[0][1]
     # 默认：如果是含“项目/推进/继续”，优先进入设计/规划
-    if any(x in t for x in ['项目','推进','继续','project']):
+    if any(x in t for x in ['项目', '推进', '继续', 'project']):
         return 2
     return 1
+
 
 def assets_for_phase(phase, limit=8):
     idx = load_index()
@@ -188,18 +203,31 @@ def assets_for_phase(phase, limit=8):
         if phase in e.get('phases', []):
             rows.append(e)
     preferred = {
-        1: ['gsd-gsd-debugger.md','gsd-gsd-pattern-mapper.md','gsd-gsd-codebase-mapper.md'],
-        2: ['lattice-design-blueprint.md','lattice-design-first.md','gsd-gsd-planner.md','gsd-gsd-roadmapper.md'],
-        3: ['lattice-code-forge.md','gsd-gsd-executor.md','gsd-gsd-code-fixer.md','night-CONSTITUTION.md','lattice-secure-coding.md'],
-        4: ['lattice-review.md','gsd-gsd-code-reviewer.md','gsd-gsd-security-auditor.md','lattice-secure-coding.md','ring-CLAUDE.md'],
-        5: ['lattice-test-quality.md','gsd-gsd-verifier.md','gsd-gsd-integration-checker.md'],
-        6: ['lattice-bug-fix.md','gsd-gsd-debugger.md','gsd-gsd-debug-session-manager.md','gsd-gsd-code-fixer.md'],
-        7: ['lattice-refactor.md','gsd-gsd-code-fixer.md'],
-        8: ['lattice-learning-harvest.md','gsd-gsd-mempalace-curator.md','gsd-gsd-doc-synthesizer.md'],
+        1: ['gsd-gsd-debugger.md', 'gsd-gsd-pattern-mapper.md', 'gsd-gsd-codebase-mapper.md'],
+        2: ['lattice-design-blueprint.md', 'lattice-design-first.md', 'gsd-gsd-planner.md', 'gsd-gsd-roadmapper.md'],
+        3: [
+            'lattice-code-forge.md',
+            'gsd-gsd-executor.md',
+            'gsd-gsd-code-fixer.md',
+            'night-CONSTITUTION.md',
+            'lattice-secure-coding.md',
+        ],
+        4: [
+            'lattice-review.md',
+            'gsd-gsd-code-reviewer.md',
+            'gsd-gsd-security-auditor.md',
+            'lattice-secure-coding.md',
+            'ring-CLAUDE.md',
+        ],
+        5: ['lattice-test-quality.md', 'gsd-gsd-verifier.md', 'gsd-gsd-integration-checker.md'],
+        6: ['lattice-bug-fix.md', 'gsd-gsd-debugger.md', 'gsd-gsd-debug-session-manager.md', 'gsd-gsd-code-fixer.md'],
+        7: ['lattice-refactor.md', 'gsd-gsd-code-fixer.md'],
+        8: ['lattice-learning-harvest.md', 'gsd-gsd-mempalace-curator.md', 'gsd-gsd-doc-synthesizer.md'],
     }.get(phase, [])
     rank = {name: i for i, name in enumerate(preferred)}
     rows.sort(key=lambda e: (rank.get(e['file'], 999), 0 if e['file'].startswith('lattice') else 1, e['size']))
     return rows[:limit]
+
 
 def cmd_phase(args):
     if not args or args[0] in ('--help', '-h') or not args[0].isdigit():
@@ -219,7 +247,8 @@ def cmd_phase(args):
     name = PHASES.get(p, ('未知', []))[0]
     print(f'Phase {p} — {name}')
     for e in assets_for_phase(p, 20):
-        print(f"- external/{e['file']} ({e['size']//1024}KB) — {e.get('summary','')[:120]}")
+        print(f'- external/{e["file"]} ({e["size"] // 1024}KB) — {e.get("summary", "")[:120]}')
+
 
 def cmd_route(args):
     if not args or args[0] in ('--help', '-h'):
@@ -241,15 +270,15 @@ def cmd_route(args):
     domain = detect_domain(text)
     print(f'建议阶段: Phase {p} — {name}')
     if domain:
-        print(f"建议能力域: {domain['name']} → knowledge/prompts/{domain['template']}")
+        print(f'建议能力域: {domain["name"]} → knowledge/prompts/{domain["template"]}')
     print('')
     print('推荐读取资产:')
     for e in assets_for_phase(p, 5):
-        print(f"- external/{e['file']} — {e.get('summary','')[:140]}")
+        print(f'- external/{e["file"]} — {e.get("summary", "")[:140]}')
     print('\n下一步:')
     if domain:
-        print(f"1. 查看模板: python3 omni.py template {domain['id']}")
-        print(f"2. 生成计划: python3 omni.py run \"{text}\"")
+        print(f'1. 查看模板: python3 omni.py template {domain["id"]}')
+        print(f'2. 生成计划: python3 omni.py run "{text}"')
         print('3. 需要工作区时运行 scaffold，再用 exec 推进。')
     elif p == 2:
         print('1. 明确目标/约束/验收标准\n2. 产出小步路线图\n3. 选择一个最小可交付项执行')
@@ -265,32 +294,87 @@ def domain_run_sections(domain_id):
     """返回能力域专用 checklist / outputs / validation"""
     sections = {
         'security': {
-            'checks': ['确认审计边界和授权范围', '扫描敏感信息/硬编码密钥', '检查认证与授权路径', '检查输入处理：注入/XSS/路径穿越/SSRF', '检查配置安全和依赖风险', '每个问题必须给证据和验证方式'],
+            'checks': [
+                '确认审计边界和授权范围',
+                '扫描敏感信息/硬编码密钥',
+                '检查认证与授权路径',
+                '检查输入处理：注入/XSS/路径穿越/SSRF',
+                '检查配置安全和依赖风险',
+                '每个问题必须给证据和验证方式',
+            ],
             'outputs': ['安全审计报告 markdown', 'P0/P1/P2 风险清单', '修复建议与验证步骤'],
-            'validation': ['P0 必须可复现或有明确代码证据', '不做破坏性测试，除非用户明确授权', '修复建议能被 grep/test/配置检查验证'],
+            'validation': [
+                'P0 必须可复现或有明确代码证据',
+                '不做破坏性测试，除非用户明确授权',
+                '修复建议能被 grep/test/配置检查验证',
+            ],
         },
         'data': {
-            'checks': ['读取数据文件并识别编码/分隔符', '统计行列、字段类型、缺失值、重复值', '明确业务问题和目标指标', '执行分组/趋势/分布/相关性分析', '用 matplotlib Agg 生成图表到 /var/minis/attachments/', '输出结论并说明局限'],
-            'outputs': ['数据概况表', '关键发现 3-5 条', '图表 PNG（内联展示）', '分析脚本或 notebook 风格 Python 脚本', 'markdown 报告'],
+            'checks': [
+                '读取数据文件并识别编码/分隔符',
+                '统计行列、字段类型、缺失值、重复值',
+                '明确业务问题和目标指标',
+                '执行分组/趋势/分布/相关性分析',
+                '用 matplotlib Agg 生成图表到 /var/minis/attachments/',
+                '输出结论并说明局限',
+            ],
+            'outputs': [
+                '数据概况表',
+                '关键发现 3-5 条',
+                '图表 PNG（内联展示）',
+                '分析脚本或 notebook 风格 Python 脚本',
+                'markdown 报告',
+            ],
             'validation': ['脚本可重复运行', '图表文件存在且可打开', '结论能对应到具体统计结果', '不把相关性说成因果'],
         },
         'creative': {
-            'checks': ['明确用途、受众、尺寸、风格和禁忌', '给出 3 个创意方向', '为选中方向写生图 prompt', '如生成图片，下载到 /var/minis/attachments/', '根据反馈一次只改 1-2 个变量'],
+            'checks': [
+                '明确用途、受众、尺寸、风格和禁忌',
+                '给出 3 个创意方向',
+                '为选中方向写生图 prompt',
+                '如生成图片，下载到 /var/minis/attachments/',
+                '根据反馈一次只改 1-2 个变量',
+            ],
             'outputs': ['3 个创意方向', '最终 prompt', '生成图/设计说明', '迭代建议'],
-            'validation': ['设计方向符合用途和受众', '尺寸/平台匹配', '图片已内联展示而非只给 URL', '复杂中文文字建议后期排版'],
+            'validation': [
+                '设计方向符合用途和受众',
+                '尺寸/平台匹配',
+                '图片已内联展示而非只给 URL',
+                '复杂中文文字建议后期排版',
+            ],
         },
         'film': {
-            'checks': ['明确平台、时长、受众和情绪', '写核心一句话和钩子', '设计三段式结构', '产出分镜表', '为关键镜头写视频/生图 prompt', '给剪辑节奏和声音建议'],
+            'checks': [
+                '明确平台、时长、受众和情绪',
+                '写核心一句话和钩子',
+                '设计三段式结构',
+                '产出分镜表',
+                '为关键镜头写视频/生图 prompt',
+                '给剪辑节奏和声音建议',
+            ],
             'outputs': ['核心创意', '故事结构', '分镜表', '镜头级 prompt', '剪辑方案'],
             'validation': ['0-3 秒有钩子', '每个镜头动作单一', '时长合计合理', '中文文字不强依赖模型直接生成'],
         },
         'research': {
-            'checks': ['明确研究问题和决策场景', '区分一手/二手/社区/营销资料', '提取每个来源的结论、证据、时间和局限', '构建对比矩阵', '分清事实/判断/建议/不确定性'],
+            'checks': [
+                '明确研究问题和决策场景',
+                '区分一手/二手/社区/营销资料',
+                '提取每个来源的结论、证据、时间和局限',
+                '构建对比矩阵',
+                '分清事实/判断/建议/不确定性',
+            ],
             'outputs': ['TL;DR', '来源清单', '关键发现', '对比矩阵', '建议与风险'],
             'validation': ['每个关键结论有来源或证据', '旧资料标注时间', '冲突信息明确指出', '建议服务用户决策'],
         },
         'documentation': {
-            'checks': ['确认读者类型', '确认文档目标和适用范围', '梳理真实命令/入口/API', '写快速开始和示例', '补充故障排查、验证和回滚', '检查文档与代码一致性'],
+            'checks': [
+                '确认读者类型',
+                '确认文档目标和适用范围',
+                '梳理真实命令/入口/API',
+                '写快速开始和示例',
+                '补充故障排查、验证和回滚',
+                '检查文档与代码一致性',
+            ],
             'outputs': ['README/API/Runbook/CHANGELOG 等目标文档', '可复制命令', 'FAQ 或故障排查'],
             'validation': ['新用户能按文档跑通', '危险操作有验证和回滚', '命令路径真实存在', '不写空泛废话'],
         },
@@ -322,16 +406,16 @@ def make_run_plan(text):
     lines.append(f'需求: {text}')
     lines.append(f'阶段: Phase {p} — {name}')
     if domain:
-        lines.append(f"能力域: {domain['name']} — `knowledge/prompts/{domain['template']}`")
+        lines.append(f'能力域: {domain["name"]} — `knowledge/prompts/{domain["template"]}`')
     lines.append('')
     if domain:
         lines.append('## 能力域模板')
-        lines.append(f"- 路径: `/var/minis/knowledge/prompts/{domain['template']}`")
-        lines.append(f"- 可查看: `python3 /var/minis/skills/cycle-agent/omni.py template {domain['id']}`")
+        lines.append(f'- 路径: `/var/minis/knowledge/prompts/{domain["template"]}`')
+        lines.append(f'- 可查看: `python3 /var/minis/skills/cycle-agent/omni.py template {domain["id"]}`')
         lines.append('')
     lines.append('## 推荐参考资产（最多 2 个）')
     for a in assets:
-        lines.append(f"- `external/{a['file']}` — {a.get('summary','')[:180]}")
+        lines.append(f'- `external/{a["file"]}` — {a.get("summary", "")[:180]}')
     lines.append('')
     lines.append('## 执行检查清单')
     for c in checks:
@@ -347,16 +431,24 @@ def make_run_plan(text):
             lines.append(f'- [ ] {v}')
     lines.append('')
     lines.append('## 建议输出位置')
-    if domain and domain['id'] in {'data','creative','film'}:
+    if domain and domain['id'] in {'data', 'creative', 'film'}:
         lines.append('- 媒体/图表: `/var/minis/attachments/`，聊天中用 `![描述](minis://attachments/文件名)` 展示')
     lines.append('- 计划/报告: `/var/minis/workspace/omni-runs/` 或用户指定目录')
     lines.append('- 可复用知识: `/var/minis/knowledge/` 或 daily memory')
     lines.append('')
     lines.append('## 下一步动作')
     if domain_sections:
-        lines += ['1. 先读取能力域模板确认输出格式。', '2. 按上方 checklist 执行，不跳步。', '3. 产物完成后按验证标准逐条检查。']
+        lines += [
+            '1. 先读取能力域模板确认输出格式。',
+            '2. 按上方 checklist 执行，不跳步。',
+            '3. 产物完成后按验证标准逐条检查。',
+        ]
     elif p == 2:
-        lines += ['1. 写一页设计草案：目标 / 非目标 / 约束 / 验收。', '2. 选一个最小可交付项，不要一次填满所有能力域。', '3. 完成后进入 Phase 3 实现或 Phase 4 审核。']
+        lines += [
+            '1. 写一页设计草案：目标 / 非目标 / 约束 / 验收。',
+            '2. 选一个最小可交付项，不要一次填满所有能力域。',
+            '3. 完成后进入 Phase 3 实现或 Phase 4 审核。',
+        ]
     elif p == 4:
         lines += ['1. 读取目标代码/文档。', '2. 按维度输出有证据的问题。', '3. 对建议逐条验证后再修。']
     elif p == 6:
@@ -364,6 +456,7 @@ def make_run_plan(text):
     else:
         lines += ['1. 读取推荐资产。', '2. 按检查清单推进。', '3. 结束时沉淀到 memory/knowledge。']
     return '\n'.join(lines)
+
 
 def cmd_run(args):
     if not args or args[0] in ('--help', '-h'):
@@ -384,16 +477,58 @@ def cmd_run(args):
     out_dir = Path('/var/minis/workspace/omni-runs')
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', text)[:40].strip('-') or 'run'
-    path = out_dir / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{slug}.md"
+    path = out_dir / f'{datetime.now().strftime("%Y%m%d-%H%M%S")}-{slug}.md'
     path.write_text(plan, encoding='utf-8')
     print(plan)
-    print(f"\n✅ 已写入: {path}")
+    print(f'\n✅ 已写入: {path}')
 
 
 IGNORE_DIRS = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', '.next', '.cache', 'backups'}
 INSPECT_IGNORE_DIRS = IGNORE_DIRS | {'external'}  # external 是参考库，不算被审项目代码
-TEXT_EXTS = {'.py','.js','.ts','.tsx','.jsx','.json','.md','.txt','.yml','.yaml','.toml','.ini','.cfg','.html','.css','.sh','.xml','.csv','.sql','.go','.rs','.java','.kt','.swift','.c','.cpp','.h'}
-DEP_FILES = {'requirements.txt','pyproject.toml','package.json','pnpm-lock.yaml','yarn.lock','package-lock.json','go.mod','Cargo.toml','pom.xml','build.gradle','Dockerfile','docker-compose.yml'}
+TEXT_EXTS = {
+    '.py',
+    '.js',
+    '.ts',
+    '.tsx',
+    '.jsx',
+    '.json',
+    '.md',
+    '.txt',
+    '.yml',
+    '.yaml',
+    '.toml',
+    '.ini',
+    '.cfg',
+    '.html',
+    '.css',
+    '.sh',
+    '.xml',
+    '.csv',
+    '.sql',
+    '.go',
+    '.rs',
+    '.java',
+    '.kt',
+    '.swift',
+    '.c',
+    '.cpp',
+    '.h',
+}
+DEP_FILES = {
+    'requirements.txt',
+    'pyproject.toml',
+    'package.json',
+    'pnpm-lock.yaml',
+    'yarn.lock',
+    'package-lock.json',
+    'go.mod',
+    'Cargo.toml',
+    'pom.xml',
+    'build.gradle',
+    'Dockerfile',
+    'docker-compose.yml',
+}
+
 
 def safe_project_path(raw):
     path = Path(raw).expanduser().resolve()
@@ -406,6 +541,7 @@ def safe_project_path(raw):
     if not path.exists() or not path.is_dir():
         raise SystemExit(f'目录不存在或不是目录: {path}')
     return path
+
 
 def walk_project(root, max_files=600):
     files = []
@@ -427,17 +563,21 @@ def walk_project(root, max_files=600):
                 skipped += 1
     return files, skipped
 
+
 def classify_project(root, files, explicit=None):
     if explicit and explicit != 'auto':
         return explicit
     names = {f.name for f in files}
     suffixes = [f.suffix.lower() for f in files]
-    if 'package.json' in names or any(x in suffixes for x in ['.tsx','.jsx','.ts','.js']):
-        if any(x in names for x in ['vite.config.ts','vite.config.js','next.config.js','next.config.mjs']) or any(str(f).endswith(('.tsx','.jsx')) for f in files):
+    if 'package.json' in names or any(x in suffixes for x in ['.tsx', '.jsx', '.ts', '.js']):
+        if any(x in names for x in ['vite.config.ts', 'vite.config.js', 'next.config.js', 'next.config.mjs']) or any(
+            str(f).endswith(('.tsx', '.jsx')) for f in files
+        ):
             return 'web'
     if 'pyproject.toml' in names or 'requirements.txt' in names or suffixes.count('.py') >= 2:
         return 'python'
     return 'generic'
+
 
 def read_small(root, rel, limit=12000):
     fp = root / rel
@@ -448,6 +588,7 @@ def read_small(root, rel, limit=12000):
     except Exception:
         return ''
 
+
 def inspect_project(root, ptype='auto'):
     files, skipped = walk_project(root)
     kind = classify_project(root, files, ptype)
@@ -456,18 +597,53 @@ def inspect_project(root, ptype='auto'):
     for f in files:
         suffix_count[f.suffix.lower() or '[none]'] = suffix_count.get(f.suffix.lower() or '[none]', 0) + 1
     deps = [str(f) for f in files if f.name in DEP_FILES]
-    tests = [str(f) for f in files if re.search(r'(^|/)(test|tests|spec|__tests__)(/|$)', str(f), re.I) or re.search(r'(test|spec)\.', f.name, re.I)]
+    tests = [
+        str(f)
+        for f in files
+        if re.search(r'(^|/)(test|tests|spec|__tests__)(/|$)', str(f), re.I)
+        or re.search(r'(test|spec)\.', f.name, re.I)
+    ]
     docs = [str(f) for f in files if f.suffix.lower() == '.md']
     entries = []
-    for candidate in ['main.py','app.py','server.py','index.js','index.ts','src/main.ts','src/main.tsx','src/App.tsx','package.json','pyproject.toml','SKILL.md','README.md']:
+    for candidate in [
+        'main.py',
+        'app.py',
+        'server.py',
+        'index.js',
+        'index.ts',
+        'src/main.ts',
+        'src/main.tsx',
+        'src/App.tsx',
+        'package.json',
+        'pyproject.toml',
+        'SKILL.md',
+        'README.md',
+    ]:
         if any(str(f) == candidate for f in files):
             entries.append(candidate)
     issues = []
     if not any(f.name.lower() == 'readme.md' for f in files):
-        issues.append(('P2','缺 README.md','项目缺少入口说明，接手成本高。'))
-    if kind == 'python' and not any(f.name in {'requirements.txt','pyproject.toml'} for f in files):
+        issues.append(('P2', '缺 README.md', '项目缺少入口说明，接手成本高。'))
+    if kind == 'python' and not any(f.name in {'requirements.txt', 'pyproject.toml'} for f in files):
         third_party_imports = []
-        stdlib_common = set(getattr(sys, 'stdlib_module_names', set())) | {'os','sys','json','re','subprocess','pathlib','datetime','html','math','time','typing','collections','itertools','importlib','tempfile','unittest'}
+        stdlib_common = set(getattr(sys, 'stdlib_module_names', set())) | {
+            'os',
+            'sys',
+            'json',
+            're',
+            'subprocess',
+            'pathlib',
+            'datetime',
+            'html',
+            'math',
+            'time',
+            'typing',
+            'collections',
+            'itertools',
+            'importlib',
+            'tempfile',
+            'unittest',
+        }
         local_modules = {x.stem for x in files if x.suffix == '.py'}
         for rel in [x for x in files if x.suffix == '.py'][:80]:
             text = read_small(root, rel, 8000)
@@ -475,13 +651,20 @@ def inspect_project(root, ptype='auto'):
                 if m not in stdlib_common and m not in local_modules:
                     third_party_imports.append(m)
         if third_party_imports:
-            issues.append(('P1','Python 依赖声明缺失','检测到可能的第三方 import 但没有 requirements.txt/pyproject.toml: ' + ', '.join(sorted(set(third_party_imports))[:10])))
+            issues.append(
+                (
+                    'P1',
+                    'Python 依赖声明缺失',
+                    '检测到可能的第三方 import 但没有 requirements.txt/pyproject.toml: '
+                    + ', '.join(sorted(set(third_party_imports))[:10]),
+                )
+            )
     if kind == 'web' and 'package.json' not in names:
-        issues.append(('P1','Web 依赖声明缺失','检测到 JS/TS/Web 文件但没有 package.json。'))
+        issues.append(('P1', 'Web 依赖声明缺失', '检测到 JS/TS/Web 文件但没有 package.json。'))
     if not tests:
-        issues.append(('P2','未发现测试目录/测试文件','没有 tests/spec/__tests__ 或 *.test.* 文件。'))
+        issues.append(('P2', '未发现测试目录/测试文件', '没有 tests/spec/__tests__ 或 *.test.* 文件。'))
     if len(files) >= 500:
-        issues.append(('P2','项目文件较多','审查已限制文件数，建议聚焦 src/ 或指定子目录。'))
+        issues.append(('P2', '项目文件较多', '审查已限制文件数，建议聚焦 src/ 或指定子目录。'))
     # 内容级轻量检查
     todo_hits = []
     secret_hits = []
@@ -494,14 +677,14 @@ def inspect_project(root, ptype='auto'):
             todo_hits.append(str(rel))
         if re.search(r'(api[_-]?key|secret|token|password)\s*[:=]\s*["\'][^"\']{8,}', text, re.I):
             secret_hits.append(str(rel))
-        if rel.suffix == '.py' and len(text) > 5000 and 'if __name__' not in text and rel.name in {'main.py','app.py'}:
+        if rel.suffix == '.py' and len(text) > 5000 and 'if __name__' not in text and rel.name in {'main.py', 'app.py'}:
             large_py_no_main.append(str(rel))
     if secret_hits:
-        issues.append(('P0','疑似硬编码密钥/密码','命中文件: ' + ', '.join(secret_hits[:5])))
+        issues.append(('P0', '疑似硬编码密钥/密码', '命中文件: ' + ', '.join(secret_hits[:5])))
     if todo_hits:
-        issues.append(('P3','存在 TODO/FIXME/HACK','命中文件: ' + ', '.join(todo_hits[:8])))
+        issues.append(('P3', '存在 TODO/FIXME/HACK', '命中文件: ' + ', '.join(todo_hits[:8])))
     if large_py_no_main:
-        issues.append(('P2','入口 Python 文件较大且无 main guard','命中文件: ' + ', '.join(large_py_no_main[:5])))
+        issues.append(('P2', '入口 Python 文件较大且无 main guard', '命中文件: ' + ', '.join(large_py_no_main[:5])))
     # 推荐 phase 4 资产
     assets = assets_for_phase(4, 3)
     lines = []
@@ -514,7 +697,7 @@ def inspect_project(root, ptype='auto'):
     lines.append('')
     lines.append('## 结构概览')
     top = sorted(suffix_count.items(), key=lambda x: x[1], reverse=True)[:12]
-    lines.append('- 文件类型: ' + ', '.join(f'{k}:{v}' for k,v in top))
+    lines.append('- 文件类型: ' + ', '.join(f'{k}:{v}' for k, v in top))
     lines.append('- 依赖文件: ' + (', '.join(deps[:20]) if deps else '未发现'))
     lines.append('- 测试文件/目录: ' + (', '.join(tests[:20]) if tests else '未发现'))
     lines.append('- 文档文件: ' + (', '.join(docs[:12]) if docs else '未发现'))
@@ -522,12 +705,12 @@ def inspect_project(root, ptype='auto'):
     lines.append('')
     lines.append('## 推荐审查资产')
     for a in assets:
-        lines.append(f"- `external/{a['file']}` — {a.get('summary','')[:160]}")
+        lines.append(f'- `external/{a["file"]}` — {a.get("summary", "")[:160]}')
     lines.append('')
     lines.append('## 发现问题')
     if issues:
-        order = {'P0':0,'P1':1,'P2':2,'P3':3}
-        for sev,title,detail in sorted(issues, key=lambda x: order.get(x[0],9)):
+        order = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3}
+        for sev, title, detail in sorted(issues, key=lambda x: order.get(x[0], 9)):
             lines.append(f'### [{sev}] {title}')
             lines.append(f'- 证据: {detail}')
             lines.append('- 建议: 先确认是否真实影响，再决定修复。')
@@ -535,7 +718,7 @@ def inspect_project(root, ptype='auto'):
     else:
         lines.append('未发现明显结构性问题。')
     lines.append('## 建议下一步')
-    if any(x[0]=='P0' for x in issues):
+    if any(x[0] == 'P0' for x in issues):
         lines.append('1. 先处理 P0，尤其是疑似密钥。')
     lines.append('1. 若要深入审查，进入 Phase 4：读取上述审查资产后按架构/逻辑/安全/测试/性能分维度检查。')
     lines.append('2. 若要修复，先从 P1 开始，小步提交。')
@@ -545,6 +728,7 @@ def inspect_project(root, ptype='auto'):
 
 def render_inspect_html(markdown_text, title='Omni Inspect Report'):
     import html as _html
+
     body = []
     in_code = False
     for line in markdown_text.splitlines():
@@ -562,10 +746,14 @@ def render_inspect_html(markdown_text, title='Omni Inspect Report'):
             body.append('<h2>' + esc[3:] + '</h2>')
         elif line.startswith('### '):
             cls = 'issue'
-            if '[P0]' in line: cls = 'p0'
-            elif '[P1]' in line: cls = 'p1'
-            elif '[P2]' in line: cls = 'p2'
-            elif '[P3]' in line: cls = 'p3'
+            if '[P0]' in line:
+                cls = 'p0'
+            elif '[P1]' in line:
+                cls = 'p1'
+            elif '[P2]' in line:
+                cls = 'p2'
+            elif '[P3]' in line:
+                cls = 'p3'
             body.append('<h3 class="' + cls + '">' + esc[4:] + '</h3>')
         elif line.startswith('- '):
             body.append('<div class="li">• ' + esc[2:] + '</div>')
@@ -579,7 +767,16 @@ h1{font-size:26px;color:#fff} h2{font-size:19px;color:#9db2ff;border-bottom:1px 
 .p0{border-left:5px solid #ff4d4d}.p1{border-left:5px solid #ff9f40}.p2{border-left:5px solid #ffd24d}.p3{border-left:5px solid #6aa7ff}
 .li{margin:6px 0;padding:6px 10px;background:#111827;border-radius:6px} code,pre{background:#111827;color:#c7e6ff;border-radius:8px;padding:10px;overflow:auto} p{color:#cbd5e1}
 """
-    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + _html.escape(title) + '</title><style>' + css + '</style></head><body>' + ''.join(body) + '</body></html>'
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
+        + _html.escape(title)
+        + '</title><style>'
+        + css
+        + '</style></head><body>'
+        + ''.join(body)
+        + '</body></html>'
+    )
+
 
 def cmd_inspect(args):
     if not args or args[0] in ('--help', '-h'):
@@ -598,19 +795,19 @@ def cmd_inspect(args):
     if '--type' in args:
         i = args.index('--type')
         if i + 1 < len(args):
-            ptype = args[i+1]
+            ptype = args[i + 1]
     root = safe_project_path(raw)
     report = inspect_project(root, ptype)
     out_dir = Path('/var/minis/workspace/omni-inspections')
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', root.name)[:50] or 'project'
-    out = out_dir / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{slug}.md"
+    out = out_dir / f'{datetime.now().strftime("%Y%m%d-%H%M%S")}-{slug}.md'
     out.write_text(report, encoding='utf-8')
     html_out = out.with_suffix('.html')
     html_out.write_text(render_inspect_html(report, root.name), encoding='utf-8')
     print(report)
-    print(f"\n✅ 已写入: {out}")
-    print(f"🌐 HTML: {html_out}")
+    print(f'\n✅ 已写入: {out}')
+    print(f'🌐 HTML: {html_out}')
 
 
 def slugify_name(text):
@@ -618,12 +815,17 @@ def slugify_name(text):
     slug = re.sub(r'-+', '-', slug)
     return slug[:60] or 'omni-project'
 
+
 def scaffold_files(domain_id, title):
     """返回 {relative_path: content}，用于创建能力域项目骨架"""
     base_plan = make_run_plan(title)
     domain_name_map = {
-        'security': '安全审计', 'data': '数据分析', 'creative': '创意设计',
-        'film': '影视创作', 'research': '研究调研', 'documentation': '文档生成',
+        'security': '安全审计',
+        'data': '数据分析',
+        'creative': '创意设计',
+        'film': '影视创作',
+        'research': '研究调研',
+        'documentation': '文档生成',
     }
     common = {
         'plan.md': base_plan + '\n',
@@ -631,19 +833,26 @@ def scaffold_files(domain_id, title):
         'outputs/.gitkeep': '',
     }
     if domain_id == 'data':
-        common.update({
-            'data/.gitkeep': '',
-            'analyze.py': (ROOT / 'templates' / 'analyze_data.py').read_text(encoding='utf-8') if (ROOT / 'templates' / 'analyze_data.py').exists() else '# missing templates/analyze_data.py\n',
-            'report.md': '# 数据分析报告\n\n## 数据概况\n\n## 关键发现\n\n## 图表\n\n## 结论与建议\n\n## 限制\n',
-        })
+        common.update(
+            {
+                'data/.gitkeep': '',
+                'analyze.py': (ROOT / 'templates' / 'analyze_data.py').read_text(encoding='utf-8')
+                if (ROOT / 'templates' / 'analyze_data.py').exists()
+                else '# missing templates/analyze_data.py\n',
+                'report.md': '# 数据分析报告\n\n## 数据概况\n\n## 关键发现\n\n## 图表\n\n## 结论与建议\n\n## 限制\n',
+            }
+        )
     elif domain_id == 'security':
-        common.update({
-            'audit.md': '# 安全审计报告\n\n## 摘要\n\n## 发现问题\n\n### [P0/P1/P2] 标题\n- 位置:\n- 证据:\n- 影响:\n- 修复建议:\n- 验证方式:\n\n## 修复优先级\n',
-            'scope.md': '# 审计边界\n\n- 审计对象:\n- 授权范围:\n- 不做事项:\n- 运行环境:\n',
-        })
+        common.update(
+            {
+                'audit.md': '# 安全审计报告\n\n## 摘要\n\n## 发现问题\n\n### [P0/P1/P2] 标题\n- 位置:\n- 证据:\n- 影响:\n- 修复建议:\n- 验证方式:\n\n## 修复优先级\n',
+                'scope.md': '# 审计边界\n\n- 审计对象:\n- 授权范围:\n- 不做事项:\n- 运行环境:\n',
+            }
+        )
     elif domain_id == 'creative':
-        common.update({
-            'brief.md': '''# 创意设计 Brief
+        common.update(
+            {
+                'brief.md': """# 创意设计 Brief
 
 > 填写以下各项，exec 后会生成 3 个方向的生图 prompt。
 > 至少填 用途、受众、尺寸、风格 四项。
@@ -654,12 +863,14 @@ def scaffold_files(domain_id, title):
 - 风格: 
 - 文案: 
 - 禁忌: 
-''',
-            'prompts.md': '# 生图 Prompts\n> 执行 omni.py exec . 后自动生成 3 个方向的 prompt。\n',
-        })
+""",
+                'prompts.md': '# 生图 Prompts\n> 执行 omni.py exec . 后自动生成 3 个方向的 prompt。\n',
+            }
+        )
     elif domain_id == 'film':
-        common.update({
-            'brief.md': '''# 影视 Brief
+        common.update(
+            {
+                'brief.md': """# 影视 Brief
 
 > 填写以下各项，exec 后自动生成 7 镜分镜 + prompts。
 > 至少填 平台/时长、受众、情绪 三项。
@@ -668,24 +879,30 @@ def scaffold_files(domain_id, title):
 - 受众: 
 - 情绪: 
 - 核心一句话: 
-''',
-            'storyboard.md': '# 分镜表\n> 执行 omni.py exec . 后自动生成。\n\n| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |\n|---|---:|---|---|---|---|---|---|\n',
-            'prompts.md': '# 镜头生成 Prompts\n> 执行 omni.py exec . 后自动生成 7 镜 prompt。\n',
-        })
+""",
+                'storyboard.md': '# 分镜表\n> 执行 omni.py exec . 后自动生成。\n\n| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |\n|---|---:|---|---|---|---|---|---|\n',
+                'prompts.md': '# 镜头生成 Prompts\n> 执行 omni.py exec . 后自动生成 7 镜 prompt。\n',
+            }
+        )
     elif domain_id == 'research':
-        common.update({
-            'sources.md': '# 来源记录\n\n| 来源 | 类型 | 日期 | 结论 | 可信度 | 备注 |\n|---|---|---|---|---|---|\n',
-            'matrix.md': '# 对比矩阵\n\n| 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n|---|---|---|---|---|---|---|\n',
-            'report.md': '# 研究报告\n\n## TL;DR\n\n## 研究问题\n\n## 关键发现\n\n## 建议\n',
-        })
+        common.update(
+            {
+                'sources.md': '# 来源记录\n\n| 来源 | 类型 | 日期 | 结论 | 可信度 | 备注 |\n|---|---|---|---|---|---|\n',
+                'matrix.md': '# 对比矩阵\n\n| 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n|---|---|---|---|---|---|---|\n',
+                'report.md': '# 研究报告\n\n## TL;DR\n\n## 研究问题\n\n## 关键发现\n\n## 建议\n',
+            }
+        )
     elif domain_id == 'documentation':
-        common.update({
-            'draft.md': '# 文档草稿\n\n## 摘要\n\n## 快速开始\n\n## 示例\n\n## 常见问题\n',
-            'checklist.md': '# 文档检查清单\n\n- [ ] 读者明确\n- [ ] 命令可复制\n- [ ] 示例真实\n- [ ] 危险操作有验证和回滚\n',
-        })
+        common.update(
+            {
+                'draft.md': '# 文档草稿\n\n## 摘要\n\n## 快速开始\n\n## 示例\n\n## 常见问题\n',
+                'checklist.md': '# 文档检查清单\n\n- [ ] 读者明确\n- [ ] 命令可复制\n- [ ] 示例真实\n- [ ] 危险操作有验证和回滚\n',
+            }
+        )
     else:
         common.update({'notes.md': '# Notes\n'})
     return common
+
 
 def cmd_scaffold(args):
     if not args or args[0] in ('--help', '-h'):
@@ -725,13 +942,13 @@ def cmd_scaffold(args):
             continue
         fp.write_text(content, encoding='utf-8')
         created.append(rel)
-    print(f"✅ 已创建项目: {root}")
-    print(f"能力域: {d['name']} ({d['id']})")
+    print(f'✅ 已创建项目: {root}')
+    print(f'能力域: {d["name"]} ({d["id"]})')
     print('文件:')
     for rel in sorted(files):
         mark = 'new' if rel in created else 'exists'
-        print(f"- {rel} [{mark}]")
-    print(f"\n下一步: 查看 {root / 'plan.md'}")
+        print(f'- {rel} [{mark}]')
+    print(f'\n下一步: 查看 {root / "plan.md"}')
 
 
 def detect_scaffold_domain(root):
@@ -765,8 +982,13 @@ SECURITY_PATTERNS = [
     ('P1', 'YAML load 未指定 SafeLoader', r'yaml\.load\s*\('),
     ('P1', 'TLS 校验关闭 verify=False', r'verify\s*=\s*False'),
     ('P2', 'Debug 模式开启', r'(?i)(debug\s*=\s*True|DEBUG\s*=\s*True|debug:\s*true)'),
-    ('P2', 'CORS 允许任意来源', r'(?i)(allow_origins\s*=\s*\[[^\]]*["\']\*["\']|Access-Control-Allow-Origin\s*[:=]\s*["\']\*)'),
+    (
+        'P2',
+        'CORS 允许任意来源',
+        r'(?i)(allow_origins\s*=\s*\[[^\]]*["\']\*["\']|Access-Control-Allow-Origin\s*[:=]\s*["\']\*)',
+    ),
 ]
+
 
 def parse_security_scope(scope_path):
     if not scope_path.exists():
@@ -783,6 +1005,7 @@ def parse_security_scope(scope_path):
     m = re.search(r'(/var/minis/[^\s`]+)', text)
     return m.group(1) if m else None
 
+
 def is_security_pattern_definition(text, pos):
     """避免把 SECURITY_PATTERNS 规则表自身扫成漏洞。"""
     line_start = text.rfind('\n', 0, pos) + 1
@@ -794,10 +1017,11 @@ def is_security_pattern_definition(text, pos):
     # 规则表中的 tuple 行形如: ('P1', '标题', r'pattern')
     if stripped.startswith("('") and (", r'" in stripped or ', r"' in stripped):
         return True
-    before = text[max(0, line_start-2000):line_start]
+    before = text[max(0, line_start - 2000) : line_start]
     if 'SECURITY_PATTERNS' in before and stripped.startswith('('):
         return True
     return False
+
 
 def scan_security_target(target):
     target = safe_project_path(str(target))
@@ -811,44 +1035,79 @@ def scan_security_target(target):
             continue
         for sev, title, pattern in SECURITY_PATTERNS:
             # 代码类规则不扫描文档和测试文件，避免误报
-            code_only = 'shell=True' in title or '危险' in title or 'pickle' in title or 'YAML' in title or 'TLS 校验' in title or 'Debug' in title or 'CORS' in title
-            if code_only and (rel.suffix in {'.md', '.rst', '.txt', '.html', '.css', '.json'} or 'test_' in str(rel).lower()):
+            code_only = (
+                'shell=True' in title
+                or '危险' in title
+                or 'pickle' in title
+                or 'YAML' in title
+                or 'TLS 校验' in title
+                or 'Debug' in title
+                or 'CORS' in title
+            )
+            if code_only and (
+                rel.suffix in {'.md', '.rst', '.txt', '.html', '.css', '.json'} or 'test_' in str(rel).lower()
+            ):
                 continue
             for m in re.finditer(pattern, text):
                 if is_security_pattern_definition(text, m.start()):
                     continue
                 line_no = text.count('\n', 0, m.start()) + 1
-                snippet = text[max(0, m.start()-80):m.end()+80].replace('\n', ' ')
-                findings.append({
-                    'severity': sev,
-                    'title': title,
-                    'file': str(rel),
-                    'line': line_no,
-                    'evidence': snippet[:240],
-                })
+                snippet = text[max(0, m.start() - 80) : m.end() + 80].replace('\n', ' ')
+                findings.append(
+                    {
+                        'severity': sev,
+                        'title': title,
+                        'file': str(rel),
+                        'line': line_no,
+                        'evidence': snippet[:240],
+                    }
+                )
     order = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3}
     findings.sort(key=lambda x: (order.get(x['severity'], 9), x['file'], x['line']))
     return target, files, skipped, findings
+
 
 def write_security_audit(project_root, target, files, skipped, findings):
     outputs = project_root / 'outputs'
     outputs.mkdir(exist_ok=True)
     json_path = outputs / 'security-findings.json'
-    json_path.write_text(json.dumps({
-        'target': str(target),
-        'scanned_files': len(files),
-        'skipped': skipped,
-        'findings': findings,
-    }, ensure_ascii=False, indent=2), encoding='utf-8')
+    json_path.write_text(
+        json.dumps(
+            {
+                'target': str(target),
+                'scanned_files': len(files),
+                'skipped': skipped,
+                'findings': findings,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding='utf-8',
+    )
     counts = {}
     for f in findings:
         counts[f['severity']] = counts.get(f['severity'], 0) + 1
-    lines = ['# 安全审计报告', '', f'- 审计对象: `{target}`', f'- 扫描文件: {len(files)}（跳过 {skipped}）', f'- 风险计数: P0={counts.get("P0",0)}, P1={counts.get("P1",0)}, P2={counts.get("P2",0)}', '', '## 发现问题']
+    lines = [
+        '# 安全审计报告',
+        '',
+        f'- 审计对象: `{target}`',
+        f'- 扫描文件: {len(files)}（跳过 {skipped}）',
+        f'- 风险计数: P0={counts.get("P0", 0)}, P1={counts.get("P1", 0)}, P2={counts.get("P2", 0)}',
+        '',
+        '## 发现问题',
+    ]
     if not findings:
         lines.append('未发现基础规则命中的明显问题。')
     else:
         for f in findings:
-            lines += [f"### [{f['severity']}] {f['title']}", f"- 位置: `{f['file']}:{f['line']}`", f"- 证据: `{f['evidence']}`", '- 影响: 需要人工确认是否可被利用。', '- 修复建议: 移除敏感信息/收紧配置/替换危险调用，并补充测试或配置验证。', '']
+            lines += [
+                f'### [{f["severity"]}] {f["title"]}',
+                f'- 位置: `{f["file"]}:{f["line"]}`',
+                f'- 证据: `{f["evidence"]}`',
+                '- 影响: 需要人工确认是否可被利用。',
+                '- 修复建议: 移除敏感信息/收紧配置/替换危险调用，并补充测试或配置验证。',
+                '',
+            ]
     lines += ['', '## 说明', '- 这是静态基础初筛，不等同完整渗透测试。', '- 所有发现都需要结合上下文人工确认。']
     audit_path = project_root / 'audit.md'
     audit_path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
@@ -873,16 +1132,33 @@ def parse_documentation_target(root):
                         return value
     return None
 
+
 def summarize_project_for_docs(target):
     target = safe_project_path(str(target))
     files, skipped = walk_project(target, max_files=300)
     kind = classify_project(target, files)
     names = {f.name for f in files}
     deps = [str(f) for f in files if f.name in DEP_FILES]
-    tests = [str(f) for f in files if re.search(r'(^|/)(test|tests|spec|__tests__)(/|$)', str(f), re.I) or re.search(r'(test|spec)\.', f.name, re.I)]
+    tests = [
+        str(f)
+        for f in files
+        if re.search(r'(^|/)(test|tests|spec|__tests__)(/|$)', str(f), re.I)
+        or re.search(r'(test|spec)\.', f.name, re.I)
+    ]
     docs = [str(f) for f in files if f.suffix.lower() == '.md']
     entries = []
-    for candidate in ['omni.py','main.py','app.py','server.py','index.js','index.ts','package.json','pyproject.toml','SKILL.md','README.md']:
+    for candidate in [
+        'omni.py',
+        'main.py',
+        'app.py',
+        'server.py',
+        'index.js',
+        'index.ts',
+        'package.json',
+        'pyproject.toml',
+        'SKILL.md',
+        'README.md',
+    ]:
         if any(str(f) == candidate for f in files):
             entries.append(candidate)
     commands = []
@@ -912,6 +1188,7 @@ def summarize_project_for_docs(target):
         'entries': entries,
         'commands': commands[:12],
     }
+
 
 def generate_documentation(summary):
     name = Path(summary['target']).name
@@ -959,6 +1236,7 @@ Use real paths from the project. Write as if this is the actual README. Use code
         lines.append('## 故障排查')
         lines.append('- 路径不存在：确认目标位于 `/var/minis` 或 `/var/minis/mounts`。')
     return '\n'.join(lines) + '\n'
+
 
 def write_documentation_outputs(project_root, target):
     summary = summarize_project_for_docs(target)
@@ -1018,20 +1296,26 @@ def parse_film_brief(root):
                 result['core'] = val
     return result if result else None
 
+
 def write_film_outputs(project_root, brief):
-    platform = brief.get('platform', ''); duration = brief.get('duration', '')
-    audience = brief.get('audience', ''); mood = brief.get('mood', ''); core = brief.get('core', '')
-    brief_text = f"平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood} 核心:{core}"
-    
-    llm_prompt = f"Generate 7 cinematic video shots for: {brief_text}. Output format: table (| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |) followed by ```text prompts for each shot. Shot 1 hook (first 3 seconds)."
+    platform = brief.get('platform', '')
+    duration = brief.get('duration', '')
+    audience = brief.get('audience', '')
+    mood = brief.get('mood', '')
+    core = brief.get('core', '')
+    brief_text = f'平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood} 核心:{core}'
+
+    llm_prompt = f'Generate 7 cinematic video shots for: {brief_text}. Output format: table (| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 |) followed by ```text prompts for each shot. Shot 1 hook (first 3 seconds).'
     result = llm_enhance_prompt(llm_prompt)
-    
+
     import re
+
     lines = [f'# 分镜表\n', f'平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood}\n']
     if result:
         tbl = re.search(r'\| 镜号.*?\|(?:\n\|.*?\|)+', result, re.DOTALL)
         if tbl:
-            for row in tbl.group(0).splitlines(): lines.append(row)
+            for row in tbl.group(0).splitlines():
+                lines.append(row)
     lines.append('\n| 1 | 3s | 特写 | 主角/关键道具 | 眼神聚焦 | 缓慢推近 | 无 | 环境音淡入 |')
     lines.append('| 2 | 5s | 中景 | 场景全貌 | 动作展开 | 平移 | 旁白主题 | 音乐起 |')
     lines.append('| 3 | 5s | 中近景 | 核心动作 | 推进 | 跟拍 | 旁白 | 音乐推进 |')
@@ -1040,20 +1324,23 @@ def write_film_outputs(project_root, brief):
     lines.append('| 6 | 5s | 中景 | 收尾/CTA | 收束 | 拉远/定格 | 旁白总结 | 音乐收尾 |')
     lines.append('| 7 | 3s | 特写 | Logo/标语 | 定格 | 静止 | 品牌语 | 音乐淡出 |')
     (project_root / 'storyboard.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    
+
     prompts_text = []
     if result:
         blocks = re.findall(r'```text\n(.*?)```', result, re.DOTALL)
-        if blocks: prompts_text = [b.strip() for b in blocks if b.strip()]
+        if blocks:
+            prompts_text = [b.strip() for b in blocks if b.strip()]
     if not prompts_text:
-        prompts_text = [f"cinematic {mood or 'dramatic'} shot, {core or 'scene'}, film grain, 4k, no watermark"] * 7
+        prompts_text = [f'cinematic {mood or "dramatic"} shot, {core or "scene"}, film grain, 4k, no watermark'] * 7
     plines = ['# 镜头生成 Prompts\n', '> 由 Omni-Agent 自动生成。\n']
     for i, p in enumerate(prompts_text[:7], 1):
-        plines.append(f'\n## shot-{i}\n'); plines.append('```text\n' + p + '\n```\n')
+        plines.append(f'\n## shot-{i}\n')
+        plines.append('```text\n' + p + '\n```\n')
     (project_root / 'prompts.md').write_text(''.join(plines), encoding='utf-8')
-    
-    outputs = project_root / 'outputs'; outputs.mkdir(exist_ok=True)
-    summary = {'platform':platform,'duration':duration,'audience':audience,'mood':mood,'core':core}
+
+    outputs = project_root / 'outputs'
+    outputs.mkdir(exist_ok=True)
+    summary = {'platform': platform, 'duration': duration, 'audience': audience, 'mood': mood, 'core': core}
     summary_path = outputs / 'film-summary.json'
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary, summary_path
@@ -1066,9 +1353,15 @@ def parse_creative_brief(root):
     text = brief.read_text(encoding='utf-8', errors='ignore')
     result = {}
     field_map = {
-        '用途': 'usage', '受众': 'audience', '尺寸': 'size', '尺寸/平台': 'size',
-        '风格': 'style', '文案': 'copy', '禁忌': 'avoid',
-        '平台/尺寸': 'size', '用途/受众/尺寸/风格': 'usage',
+        '用途': 'usage',
+        '受众': 'audience',
+        '尺寸': 'size',
+        '尺寸/平台': 'size',
+        '风格': 'style',
+        '文案': 'copy',
+        '禁忌': 'avoid',
+        '平台/尺寸': 'size',
+        '用途/受众/尺寸/风格': 'usage',
     }
     for line in text.splitlines():
         line = line.strip()
@@ -1107,33 +1400,43 @@ def parse_creative_brief(root):
                 result['avoid'] = val
     return result if result else None
 
+
 def write_creative_outputs(project_root, brief):
-    usage = brief.get('usage', ''); audience = brief.get('audience', ''); size = brief.get('size', '16:9')
-    style = brief.get('style', ''); copy_text = brief.get('copy', ''); avoid = brief.get('avoid', '')
-    brief_text = f"用途:{usage} 受众:{audience} 尺寸:{size} 风格:{style}"
-    if copy_text: brief_text += f" 文案:{copy_text}"
-    
-    llm_prompt = f"Generate 3 image prompts (A:safe B:bold C:artistic) for: {brief_text}. Format: ```text\n方向 A: [50-80 words]\n方向 B: [50-80 words]\n方向 C: [50-80 words]\n``` Include style, composition, lighting, colors, mood. 4k, no watermark."
+    usage = brief.get('usage', '')
+    audience = brief.get('audience', '')
+    size = brief.get('size', '16:9')
+    style = brief.get('style', '')
+    copy_text = brief.get('copy', '')
+    avoid = brief.get('avoid', '')
+    brief_text = f'用途:{usage} 受众:{audience} 尺寸:{size} 风格:{style}'
+    if copy_text:
+        brief_text += f' 文案:{copy_text}'
+
+    llm_prompt = f'Generate 3 image prompts (A:safe B:bold C:artistic) for: {brief_text}. Format: ```text\n方向 A: [50-80 words]\n方向 B: [50-80 words]\n方向 C: [50-80 words]\n``` Include style, composition, lighting, colors, mood. 4k, no watermark.'
     result = llm_enhance_prompt(llm_prompt)
-    
+
     import re
+
     prompts_parsed = []
     if result:
         for prefix in ['方向 A:', '方向 B:', '方向 C:']:
             m = re.search(re.escape(prefix) + r'\s*(.*?)(?=方向 [ABC]:|\Z)', result, re.DOTALL)
-            if m: prompts_parsed.append(m.group(1).strip())
+            if m:
+                prompts_parsed.append(m.group(1).strip())
     if len(prompts_parsed) < 3:
-        fb = f"{style or 'professional'} {usage or 'design'}, {size}, clean, 4k, no watermark"
+        fb = f'{style or "professional"} {usage or "design"}, {size}, clean, 4k, no watermark'
         prompts_parsed = [fb] * 3
-    
+
     lines = ['# 生图 Prompts\n', '> 由 Omni-Agent 根据 brief 直接生成。\n']
     labels = ['方向 A -- 保守可用', '方向 B -- 差异化强', '方向 C -- 大胆实验']
     for i, label in enumerate(labels):
-        lines.append(f'\n## {label}\n'); lines.append('```text\n' + prompts_parsed[i] + '\n```\n')
+        lines.append(f'\n## {label}\n')
+        lines.append('```text\n' + prompts_parsed[i] + '\n```\n')
     (project_root / 'prompts.md').write_text(''.join(lines), encoding='utf-8')
-    
-    outputs = project_root / 'outputs'; outputs.mkdir(exist_ok=True)
-    summary = {'usage':usage,'audience':audience,'size':size,'style':style,'copy':copy_text,'avoid':avoid}
+
+    outputs = project_root / 'outputs'
+    outputs.mkdir(exist_ok=True)
+    summary = {'usage': usage, 'audience': audience, 'size': size, 'style': style, 'copy': copy_text, 'avoid': avoid}
     summary_path = outputs / 'creative-summary.json'
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary, summary_path
@@ -1152,25 +1455,37 @@ def parse_research_sources(root):
         if line.startswith('|') and line.endswith('|'):
             parts = [p.strip() for p in line.split('|')[1:-1]]
             if len(parts) >= 4:
-                sources.append({
-                    'source': parts[0],
-                    'type': parts[1],
-                    'date': parts[2],
-                    'conclusion': parts[3],
-                    'reliability': parts[4] if len(parts) > 4 else '',
-                    'note': parts[5] if len(parts) > 5 else '',
-                })
+                sources.append(
+                    {
+                        'source': parts[0],
+                        'type': parts[1],
+                        'date': parts[2],
+                        'conclusion': parts[3],
+                        'reliability': parts[4] if len(parts) > 4 else '',
+                        'note': parts[5] if len(parts) > 5 else '',
+                    }
+                )
 
     return sources
 
+
 def _research_llm_call(prompt_text):
     import tempfile, os, json as _json
+
     sys_msg = 'You are a professional research analyst. Generate structured analysis. Be factual, cite sources, distinguish evidence from speculation.'
-    payload = _json.dumps({'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': prompt_text}]})
+    payload = _json.dumps(
+        {'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': prompt_text}]}
+    )
     f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    f.write(payload); f.close()
+    f.write(payload)
+    f.close()
     try:
-        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(
+            ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         if r.returncode == 0:
             d = _json.loads(r.stdout)
             t = d.get('text', '').strip()
@@ -1182,7 +1497,6 @@ def _research_llm_call(prompt_text):
     return None
 
 
-
 def generate_research_matrix(sources):
     lines = []
     lines.append('# 对比矩阵')
@@ -1191,11 +1505,12 @@ def generate_research_matrix(sources):
         lines.append('暂无来源数据。请在 sources.md 中填写来源。')
         return '\n'.join(lines) + '\n'
     names = list({s['source'] for s in sources})
-    source_summary = '\n'.join(f"- {s['source']} ({s['type']}, {s['date']}): {s['conclusion']}" for s in sources)
-    llm_prompt = f"Based on these sources, generate a comparison matrix table. Use this format: | 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n\nSources:\n{source_summary}\n\nFill ALL columns with substantive analysis. One row per unique option."
+    source_summary = '\n'.join(f'- {s["source"]} ({s["type"]}, {s["date"]}): {s["conclusion"]}' for s in sources)
+    llm_prompt = f'Based on these sources, generate a comparison matrix table. Use this format: | 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n\nSources:\n{source_summary}\n\nFill ALL columns with substantive analysis. One row per unique option.'
     llm_out = _research_llm_call(llm_prompt)
     if llm_out:
         import re
+
         if '| 选项' in llm_out:
             lines.append(llm_out)
         else:
@@ -1215,9 +1530,13 @@ def generate_research_matrix(sources):
     lines.append('- 以上由 LLM 根据来源数据分析生成，建议人工复核。')
     return '\n'.join(lines) + '\n'
 
+
 def generate_research_report(sources):
-    source_summary = '\n'.join(f"- {s['source']} ({s['type']}, {s['date']}, 可信度:{s.get('reliability','?')}): {s['conclusion']}" for s in sources)
-    llm_prompt = f"Based on these sources write a research report in Chinese (keep source names in original language). Structure:\n## TL;DR\n## 关键发现\n## 对比分析\n## 风险与不确定性\n## 建议\n\nSources:\n{source_summary}\n\nBe factual. Cite sources. Distinguish evidence from speculation."
+    source_summary = '\n'.join(
+        f'- {s["source"]} ({s["type"]}, {s["date"]}, 可信度:{s.get("reliability", "?")}): {s["conclusion"]}'
+        for s in sources
+    )
+    llm_prompt = f'Based on these sources write a research report in Chinese (keep source names in original language). Structure:\n## TL;DR\n## 关键发现\n## 对比分析\n## 风险与不确定性\n## 建议\n\nSources:\n{source_summary}\n\nBe factual. Cite sources. Distinguish evidence from speculation.'
     lines = []
     lines.append('# 研究报告')
     lines.append('')
@@ -1230,8 +1549,11 @@ def generate_research_report(sources):
     lines.append('| 来源 | 类型 | 日期 | 结论 | 可信度 | 备注 |')
     lines.append('|---|---|---|---|---|---|')
     for s in sources:
-        lines.append(f'| {s["source"]} | {s["type"]} | {s["date"]} | {s["conclusion"]} | {s.get("reliability","?")} | {s.get("note","")} |')
+        lines.append(
+            f'| {s["source"]} | {s["type"]} | {s["date"]} | {s["conclusion"]} | {s.get("reliability", "?")} | {s.get("note", "")} |'
+        )
     return '\n'.join(lines) + '\n'
+
 
 def write_research_outputs(project_root, sources):
     matrix = generate_research_matrix(sources)
@@ -1249,13 +1571,22 @@ def write_research_outputs(project_root, sources):
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary, summary_path
 
+
 def write_execution_report(root, title, lines):
     out_dir = root / 'outputs'
     out_dir.mkdir(exist_ok=True)
     path = out_dir / 'execution.md'
-    content = ['# Execution Report', '', f'- 项目: `{root}`', f'- 类型: {title}', f'- 时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}', ''] + lines
+    content = [
+        '# Execution Report',
+        '',
+        f'- 项目: `{root}`',
+        f'- 类型: {title}',
+        f'- 时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+        '',
+    ] + lines
     path.write_text('\n'.join(content) + '\n', encoding='utf-8')
     return path
+
 
 def find_data_file(root):
     candidates = []
@@ -1264,6 +1595,7 @@ def find_data_file(root):
             for ext in ['*.csv', '*.tsv', '*.json']:
                 candidates.extend(sorted(base.glob(ext)))
     return candidates[0] if candidates else None
+
 
 def cmd_exec(args):
     if not args or args[0] in ('--help', '-h'):
@@ -1291,41 +1623,104 @@ def cmd_exec(args):
         if not script.exists():
             lines += ['## 执行结果', '- 缺少 `analyze.py`，无法自动执行。']
         elif not data_file:
-            lines += ['## 执行结果', '- 未发现数据文件。请把 `.csv/.tsv/.json` 放入 `data/` 后重试。', '- 示例: `python3 omni.py exec <项目目录>`']
+            lines += [
+                '## 执行结果',
+                '- 未发现数据文件。请把 `.csv/.tsv/.json` 放入 `data/` 后重试。',
+                '- 示例: `python3 omni.py exec <项目目录>`',
+            ]
         else:
-            r = subprocess.run(['python3', str(script), str(data_file)], cwd=str(root), text=True, capture_output=True, timeout=120)
-            lines += ['## 执行结果', f'- 数据文件: `{data_file}`', f'- 退出码: {r.returncode}', '', '```text', (r.stdout + r.stderr)[-4000:], '```']
+            r = subprocess.run(
+                ['python3', str(script), str(data_file)], cwd=str(root), text=True, capture_output=True, timeout=120
+            )
+            lines += [
+                '## 执行结果',
+                f'- 数据文件: `{data_file}`',
+                f'- 退出码: {r.returncode}',
+                '',
+                '```text',
+                (r.stdout + r.stderr)[-4000:],
+                '```',
+            ]
     elif domain_id == 'security':
         scope_target = parse_security_scope(root / 'scope.md')
         if not scope_target:
-            lines += ['## 执行结果', '- 缺少审计对象。请在 `scope.md` 的 `审计对象:` 后填写目标目录。', '- 示例: `- 审计对象: /var/minis/skills/cycle-agent`']
+            lines += [
+                '## 执行结果',
+                '- 缺少审计对象。请在 `scope.md` 的 `审计对象:` 后填写目标目录。',
+                '- 示例: `- 审计对象: /var/minis/skills/cycle-agent`',
+            ]
         else:
             try:
                 target, files, skipped, findings = scan_security_target(scope_target)
                 json_path, audit_path, counts = write_security_audit(root, target, files, skipped, findings)
-                lines += ['## 执行结果', f'- 审计对象: `{target}`', f'- 扫描文件: {len(files)}（跳过 {skipped}）', f'- 发现: P0={counts.get("P0",0)}, P1={counts.get("P1",0)}, P2={counts.get("P2",0)}', f'- JSON: `{json_path}`', f'- 报告: `{audit_path}`']
+                lines += [
+                    '## 执行结果',
+                    f'- 审计对象: `{target}`',
+                    f'- 扫描文件: {len(files)}（跳过 {skipped}）',
+                    f'- 发现: P0={counts.get("P0", 0)}, P1={counts.get("P1", 0)}, P2={counts.get("P2", 0)}',
+                    f'- JSON: `{json_path}`',
+                    f'- 报告: `{audit_path}`',
+                ]
             except SystemExit as e:
                 lines += ['## 执行结果', f'- 审计对象不安全或不可访问: {e}']
     elif domain_id == 'creative':
         brief = parse_creative_brief(root)
         if not brief:
-            lines += ['## 执行结果', '- 缺少 brief.md 或 brief 内容不完整。', '- 请至少填写：用途、受众、尺寸、风格。', '- 示例: `用途/受众/尺寸/风格: 海报/18-35岁/16:9/极简`']
+            lines += [
+                '## 执行结果',
+                '- 缺少 brief.md 或 brief 内容不完整。',
+                '- 请至少填写：用途、受众、尺寸、风格。',
+                '- 示例: `用途/受众/尺寸/风格: 海报/18-35岁/16:9/极简`',
+            ]
         else:
             try:
                 summary, summary_path = write_creative_outputs(root, brief)
-                lines += ['## 执行结果', f'- 用途: {summary["usage"]}', f'- 受众: {summary["audience"]}', f'- 尺寸: {summary["size"]}', f'- 风格: {summary["style"]}', f'- prompts.md 已生成（3 个方向）', f'- summary: `{summary_path}`', '']
-                lines += ['## 下一步', '- 运行 `python3 omni.py generate .` 直接出图 (A/B/C/all)', '- 或运行 `python3 omni.py generate . A` 只出方向 A', '- 若要微调 prompt 内容，用 `omni.py template creative` 查看完整模板。']
+                lines += [
+                    '## 执行结果',
+                    f'- 用途: {summary["usage"]}',
+                    f'- 受众: {summary["audience"]}',
+                    f'- 尺寸: {summary["size"]}',
+                    f'- 风格: {summary["style"]}',
+                    f'- prompts.md 已生成（3 个方向）',
+                    f'- summary: `{summary_path}`',
+                    '',
+                ]
+                lines += [
+                    '## 下一步',
+                    '- 运行 `python3 omni.py generate .` 直接出图 (A/B/C/all)',
+                    '- 或运行 `python3 omni.py generate . A` 只出方向 A',
+                    '- 若要微调 prompt 内容，用 `omni.py template creative` 查看完整模板。',
+                ]
             except Exception as e:
                 lines += ['## 执行结果', f'- 生成失败: {e}']
     elif domain_id == 'film':
         brief = parse_film_brief(root)
         if not brief:
-            lines += ['## 执行结果', '- 缺少 brief.md 或 brief 内容不完整。', '- 请至少填写：平台/时长、受众、情绪。', '- 示例: `平台/时长: 抖音/30s`']
+            lines += [
+                '## 执行结果',
+                '- 缺少 brief.md 或 brief 内容不完整。',
+                '- 请至少填写：平台/时长、受众、情绪。',
+                '- 示例: `平台/时长: 抖音/30s`',
+            ]
         else:
             try:
                 summary, summary_path = write_film_outputs(root, brief)
-                lines += ['## 执行结果', f'- 平台: {summary["platform"]}', f'- 时长: {summary["duration"]}', f'- 受众: {summary["audience"]}', f'- 情绪: {summary["mood"]}', f'- storyboard.md 已生成', f'- prompts.md 已生成', f'- summary: `{summary_path}`', '']
-                lines += ['## 下一步', '- 运行 `python3 omni.py generate .` 出图/视频 (shot-N/all)', '- 或运行 `python3 omni.py generate . shot-1` 只出第 1 镜']
+                lines += [
+                    '## 执行结果',
+                    f'- 平台: {summary["platform"]}',
+                    f'- 时长: {summary["duration"]}',
+                    f'- 受众: {summary["audience"]}',
+                    f'- 情绪: {summary["mood"]}',
+                    f'- storyboard.md 已生成',
+                    f'- prompts.md 已生成',
+                    f'- summary: `{summary_path}`',
+                    '',
+                ]
+                lines += [
+                    '## 下一步',
+                    '- 运行 `python3 omni.py generate .` 出图/视频 (shot-N/all)',
+                    '- 或运行 `python3 omni.py generate . shot-1` 只出第 1 镜',
+                ]
             except Exception as e:
                 lines += ['## 执行结果', f'- 生成失败: {e}']
     elif domain_id == 'research':
@@ -1345,7 +1740,15 @@ def cmd_exec(args):
         else:
             try:
                 summary, summary_path = write_research_outputs(root, sources)
-                lines += ['## 执行结果', f'- 来源数: {summary["sources_count"]}', f'- 来源类型: {", ".join(summary["source_types"]) if summary["source_types"] else "未分类"}', f'- 来源名称: {", ".join(summary["source_names"][:5]) if summary["source_names"] else "无"}', f'- matrix.md 已生成', f'- report.md 已生成', f'- summary: `{summary_path}`']
+                lines += [
+                    '## 执行结果',
+                    f'- 来源数: {summary["sources_count"]}',
+                    f'- 来源类型: {", ".join(summary["source_types"]) if summary["source_types"] else "未分类"}',
+                    f'- 来源名称: {", ".join(summary["source_names"][:5]) if summary["source_names"] else "无"}',
+                    f'- matrix.md 已生成',
+                    f'- report.md 已生成',
+                    f'- summary: `{summary_path}`',
+                ]
             except Exception as e:
                 lines += ['## 执行结果', f'- 生成失败: {e}']
     elif domain_id == 'documentation':
@@ -1358,21 +1761,37 @@ def cmd_exec(args):
                     candidates.append(d)
             doc_target = candidates[0] if candidates else '/var/minis/skills/cycle-agent'
             cl = root / 'checklist.md'
-            cl_text = '# 文档检查清单\n\n- 文档对象: ' + doc_target + '\n- [ ] 读者明确\n- [ ] 命令可复制\n- [ ] 示例真实\n- [ ] 危险操作有验证和回滚\n'
+            cl_text = (
+                '# 文档检查清单\n\n- 文档对象: '
+                + doc_target
+                + '\n- [ ] 读者明确\n- [ ] 命令可复制\n- [ ] 示例真实\n- [ ] 危险操作有验证和回滚\n'
+            )
             cl.write_text(cl_text, encoding='utf-8')
             print(f'  auto-set documentation target: {doc_target}')
         try:
             summary, summary_path, draft_path = write_documentation_outputs(root, doc_target)
-            lines += ['## 执行结果', f'- 文档对象: `{summary["target"]}`', f'- 类型: {summary["kind"]}', f'- 文件数: {summary["file_count"]}（跳过 {summary["skipped"]}）', f'- summary: `{summary_path}`', f'- draft: `{draft_path}`']
+            lines += [
+                '## 执行结果',
+                f'- 文档对象: `{summary["target"]}`',
+                f'- 类型: {summary["kind"]}',
+                f'- 文件数: {summary["file_count"]}（跳过 {summary["skipped"]}）',
+                f'- summary: `{summary_path}`',
+                f'- draft: `{draft_path}`',
+            ]
         except SystemExit as e:
             lines += ['## 执行结果', f'- 文档对象不安全或不可访问: {e}']
     else:
         lines += ['## 执行结果', '- 未识别为 scaffold 项目，仅完成结构识别。']
     if '## 下一步' not in lines:
-        lines += ['', '## 下一步', '- 按 `plan.md` 和本报告继续推进。', '- 完成后可再次运行 `omni.py exec` 更新执行状态。']
+        lines += [
+            '',
+            '## 下一步',
+            '- 按 `plan.md` 和本报告继续推进。',
+            '- 完成后可再次运行 `omni.py exec` 更新执行状态。',
+        ]
     out = write_execution_report(root, domain.get('name', domain_id), lines)
     print('\n'.join(lines))
-    print(f"\n✅ 已写入: {out}")
+    print(f'\n✅ 已写入: {out}')
 
 
 def project_status(root):
@@ -1386,16 +1805,21 @@ def project_status(root):
         'domain_name': domain.get('name', domain_id),
         'has_plan': (root / 'plan.md').exists(),
         'has_execution': (outputs / 'execution.md').exists(),
-        'has_report': any((outputs / x).exists() for x in ['report.md', 'summary.json']) or (root / 'report.md').exists(),
-        'has_chart': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.png'))) if Path('/var/minis/attachments').exists() else False,
-        'has_video': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.mp4'))) if Path('/var/minis/attachments').exists() else False,
+        'has_report': any((outputs / x).exists() for x in ['report.md', 'summary.json'])
+        or (root / 'report.md').exists(),
+        'has_chart': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.png')))
+        if Path('/var/minis/attachments').exists()
+        else False,
+        'has_video': bool(list(Path('/var/minis/attachments').glob(f'{root.name}*.mp4')))
+        if Path('/var/minis/attachments').exists()
+        else False,
         'next': '',
     }
     if domain_id == 'data':
         data_files = []
         data_dir = root / 'data'
         if data_dir.exists():
-            for ext in ['*.csv','*.tsv','*.json']:
+            for ext in ['*.csv', '*.tsv', '*.json']:
                 data_files.extend(data_dir.glob(ext))
         status['data_files'] = len(data_files)
         status['has_report'] = (outputs / 'summary.json').exists() and (outputs / 'report.md').exists()
@@ -1468,6 +1892,7 @@ def project_status(root):
         status['next'] = '查看 plan.md'
     return status
 
+
 def cmd_projects(args):
     if args and args[0] in ('--help', '-h'):
         print('用法: omni.py projects [--json] [--stats]')
@@ -1475,10 +1900,10 @@ def cmd_projects(args):
         print('  --json  输出 JSON (用于 MCP/脚本)')
         print('  --stats 输出聚合统计')
         return
-    
+
     use_json = '--json' in args
     use_stats = '--stats' in args
-    
+
     root = Path('/var/minis/workspace/omni-projects')
     if not root.exists():
         print([] if use_json else '还没有 omni-projects。先运行: omni.py scaffold <domain|需求> <项目名>')
@@ -1488,35 +1913,37 @@ def cmd_projects(args):
         print([] if use_json else 'omni-projects 为空。')
         return
     rows = [project_status(p) for p in projects]
-    
+
     if use_json:
         output = []
         for r in rows:
-            output.append({
-                'name': r['name'],
-                'domain': r['domain_name'],
-                'domain_id': r['domain_id'],
-                'plan': r['has_plan'],
-                'exec': r['has_execution'],
-                'gen': r.get('has_generation', False),
-                'report': r['has_report'],
-                'chart': r['has_chart'],
-                'video': r.get('has_video', False),
-                'next': r['next'],
-            })
+            output.append(
+                {
+                    'name': r['name'],
+                    'domain': r['domain_name'],
+                    'domain_id': r['domain_id'],
+                    'plan': r['has_plan'],
+                    'exec': r['has_execution'],
+                    'gen': r.get('has_generation', False),
+                    'report': r['has_report'],
+                    'chart': r['has_chart'],
+                    'video': r.get('has_video', False),
+                    'next': r['next'],
+                }
+            )
         print(json.dumps(output, ensure_ascii=False, indent=2))
         return
-    
+
     if use_stats:
         total = len(rows)
         print(f'📊 Omni-Agent 项目统计 ({total} 个项目)')
         print(f'')
-        for label, key in [('plan','has_plan'),('exec','has_execution'),('report','has_report')]:
+        for label, key in [('plan', 'has_plan'), ('exec', 'has_execution'), ('report', 'has_report')]:
             c = sum(1 for r in rows if r[key])
-            print(f'  ✅ {label:7s} {c}/{total} ({c*100//total}%)')
-        for label, key in [('gen','has_generation'),('chart','has_chart'),('video','has_video')]:
+            print(f'  ✅ {label:7s} {c}/{total} ({c * 100 // total}%)')
+        for label, key in [('gen', 'has_generation'), ('chart', 'has_chart'), ('video', 'has_video')]:
             c = sum(1 for r in rows if r.get(key, False))
-            print(f'  {"🎨" if label=="gen" else "📈" if label=="chart" else "🎬"} {label:7s} {c}/{total}')
+            print(f'  {"🎨" if label == "gen" else "📈" if label == "chart" else "🎬"} {label:7s} {c}/{total}')
         print(f'')
         domains = {}
         for r in rows:
@@ -1554,20 +1981,36 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard', seed=None, steps=None, cfg_scale=None, image_path=None, image_strength=0.8):
+def gen_image(
+    prompt,
+    out_path,
+    size='1024x768',
+    negative_prompt='',
+    model='agnes-image-2.1-flash',
+    quality='standard',
+    seed=None,
+    steps=None,
+    cfg_scale=None,
+    image_path=None,
+    image_strength=0.8,
+):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
     import json, tempfile, time
+
     params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
     if image_path and Path(image_path).exists():
         import base64
+
         with open(image_path, 'rb') as f:
             b64 = base64.b64encode(f.read()).decode('utf-8')
         ext = Path(image_path).suffix.lower().replace('.', '')
-        mime = {'png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp'}.get(ext, 'image/png')
+        mime = {'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'webp': 'image/webp'}.get(
+            ext, 'image/png'
+        )
         params['image'] = f'data:{mime};base64,{b64}'
         if image_strength != 0.8:
             params['strength'] = image_strength
@@ -1581,40 +2024,56 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
     max_retries = 3
     for attempt in range(max_retries):
         tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-        tmp.write(payload); tmp.close()
+        tmp.write(payload)
+        tmp.close()
         try:
             r = subprocess.run(
-                ['curl', '-s', '-X', 'POST',
-                 'https://apihub.agnes-ai.com/v1/images/generations',
-                 '-H', f'Authorization: Bearer {api_key}',
-                 '-H', 'Content-Type: application/json',
-                 '-d', f'@{tmp.name}'],
-                capture_output=True, text=True, timeout=120)
-            if Path(tmp.name).exists(): Path(tmp.name).unlink()
+                [
+                    'curl',
+                    '-s',
+                    '-X',
+                    'POST',
+                    'https://apihub.agnes-ai.com/v1/images/generations',
+                    '-H',
+                    f'Authorization: Bearer {api_key}',
+                    '-H',
+                    'Content-Type: application/json',
+                    '-d',
+                    f'@{tmp.name}',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if Path(tmp.name).exists():
+                Path(tmp.name).unlink()
             if r.returncode != 0:
                 if attempt < max_retries - 1:
-                    print(f'  ⏳ 重试 {attempt+2}/{max_retries} (curl {r.returncode})...')
+                    print(f'  ⏳ 重试 {attempt + 2}/{max_retries} (curl {r.returncode})...')
                     time.sleep(3 * (attempt + 1))
                     continue
                 return None, f'curl 返回 {r.returncode} (重试{max_retries}次后放弃)'
             data = json.loads(r.stdout)
             if 'error' in data:
                 if attempt < max_retries - 1:
-                    print(f'  ⏳ 重试 {attempt+2}/{max_retries} (API: {data["error"].get("message","")[:60]})...')
+                    print(f'  ⏳ 重试 {attempt + 2}/{max_retries} (API: {data["error"].get("message", "")[:60]})...')
                     time.sleep(3 * (attempt + 1))
                     continue
-                return None, f'API 错误: {data["error"].get("message","未知")} (重试{max_retries}次后放弃)'
+                return None, f'API 错误: {data["error"].get("message", "未知")} (重试{max_retries}次后放弃)'
             image_url = data.get('data', [{}])[0].get('url', '')
             if not image_url:
                 return None, f'API 响应无图片 URL: {r.stdout[:200]}'
-            dl_r = subprocess.run(['curl', '-s', '-o', str(out_path), image_url], capture_output=True, text=True, timeout=60)
+            dl_r = subprocess.run(
+                ['curl', '-s', '-o', str(out_path), image_url], capture_output=True, text=True, timeout=60
+            )
             if dl_r.returncode == 0 and out_path.exists() and out_path.stat().st_size > 1000:
                 return out_path, None
             return None, f'下载失败({out_path.stat().st_size}bytes)'
         except Exception as e:
-            if Path(tmp.name).exists(): Path(tmp.name).unlink()
+            if Path(tmp.name).exists():
+                Path(tmp.name).unlink()
             if attempt < max_retries - 1:
-                print(f'  ⏳ 重试 {attempt+2}/{max_retries} ({str(e)[:40]})...')
+                print(f'  ⏳ 重试 {attempt + 2}/{max_retries} ({str(e)[:40]})...')
                 time.sleep(3 * (attempt + 1))
                 continue
             return None, f'调用失败(重试{max_retries}次): {e}'
@@ -1639,8 +2098,11 @@ def cmd_generate(args):
     gi = 0
     while gi < len(args):
         if args[gi] in ('--model', '-m') and gi + 1 < len(args):
-            gen_model = args[gi+1]; gi += 2; continue
-        clean_gen_args.append(args[gi]); gi += 1
+            gen_model = args[gi + 1]
+            gi += 2
+            continue
+        clean_gen_args.append(args[gi])
+        gi += 1
     args = clean_gen_args
     project = safe_project_path(args[0])
     domain_id = detect_scaffold_domain(project)
@@ -1662,8 +2124,9 @@ def cmd_generate(args):
             size = brief.get('size', '16:9')
             style = brief.get('style', '')
             copy_text = brief.get('copy', '')
-            brief_summary = f"用途:{usage}, 受众:{audience}, 尺寸:{size}, 风格:{style}"
-            if copy_text: brief_summary += f", 文案:{copy_text}"
+            brief_summary = f'用途:{usage}, 受众:{audience}, 尺寸:{size}, 风格:{style}'
+            if copy_text:
+                brief_summary += f', 文案:{copy_text}'
             llm_prompt = f"""Generate 3 English image generation prompts (direction A: safe/professional, B: bold/distinctive, C: experimental/artistic) based on this brief: {brief_summary}. Output format:
 ```text
 A: [detailed prompt]
@@ -1680,7 +2143,9 @@ Each prompt should be 50-100 words, include visual style, composition, lighting,
                 else:
                     prompts = [result]
             if not prompts or len(prompts) < 3:
-                prompts = [f"{style or 'modern'} design, {usage}, {size}, professional quality, clean composition, high detail, 4k, no watermark"] * 3
+                prompts = [
+                    f'{style or "modern"} design, {usage}, {size}, professional quality, clean composition, high detail, 4k, no watermark'
+                ] * 3
             print(f'  ✅ 已生成 {len(prompts)} 个 prompt')
     if not prompts and domain_id == 'film':
         brief = parse_film_brief(project)
@@ -1688,7 +2153,7 @@ Each prompt should be 50-100 words, include visual style, composition, lighting,
             core = brief.get('core', '')
             mood = brief.get('mood', '')
             platform = brief.get('platform', '')
-            brief_summary = f"平台:{platform}, 情绪:{mood}, 核心:{core}"
+            brief_summary = f'平台:{platform}, 情绪:{mood}, 核心:{core}'
             llm_prompt = f"""Generate 7 cinematic video shot prompts based on this brief: {brief_summary}. Output format:
 ```text
 shot-1: [close-up hook, 3s prompt]
@@ -1709,14 +2174,18 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
                 elif len(blocks) >= 3:
                     prompts = [b.strip() for b in blocks]
             if not prompts:
-                prompts = [f"cinematic {mood or 'dramatic'} shot, {core or 'scene'}, cinematic lighting, 4k"] * 7
+                prompts = [f'cinematic {mood or "dramatic"} shot, {core or "scene"}, cinematic lighting, 4k'] * 7
             print(f'  ✅ 已生成 {len(prompts)} 个镜头 prompt')
     if not prompts:
         print('未提取到 prompt，请先填写 brief.md 后重试。')
         return
     # 保存增强后的 prompts 到项目文件
     if domain_id in ('creative', 'film') and prompts:
-        labels = ['A', 'B', 'C'][:len(prompts)] if domain_id == 'creative' else [f'shot-{i+1}' for i in range(len(prompts))]
+        labels = (
+            ['A', 'B', 'C'][: len(prompts)]
+            if domain_id == 'creative'
+            else [f'shot-{i + 1}' for i in range(len(prompts))]
+        )
         plines = ['# 生图 Prompts\n', f'> 由 Omni-Agent 生成（含 LLM 增强）。\n']
         for i, p in enumerate(prompts):
             plines.append(f'\n## {"方向 " + labels[i] if domain_id == "creative" else labels[i]}\n')
@@ -1725,10 +2194,10 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
     gen_all = len(args) == 1 or auto_mode or any(a.lower() == 'all' for a in args)
     direction = args[1].lower() if len(args) > 1 and not gen_all else None
     if domain_id == 'film':
-        labels = [f'shot-{i+1}' for i in range(len(prompts))]
+        labels = [f'shot-{i + 1}' for i in range(len(prompts))]
         indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i].lower() == direction)]
     else:
-        labels = ['A', 'B', 'C'][:len(prompts)]
+        labels = ['A', 'B', 'C'][: len(prompts)]
         indices = [i for i in range(len(prompts)) if gen_all or (direction and labels[i].lower() == direction)]
     if not indices:
         avail = ', '.join(labels[:8])
@@ -1761,16 +2230,24 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
         if path:
             results.append((label, path))
             sz = path.stat().st_size
-            print(f'  ✅ {path.name} ({sz//1024}KB)')
+            print(f'  ✅ {path.name} ({sz // 1024}KB)')
         else:
             results.append((label, None))
             print(f'  ❌ {err}')
             if not gen_all:
                 break
-            import time; time.sleep(2)
+            import time
+
+            time.sleep(2)
     outputs = project / 'outputs'
     outputs.mkdir(exist_ok=True)
-    out_lines = ['# 出图结果', '', f'- 项目: `{project}`', f'- 时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}', '']
+    out_lines = [
+        '# 出图结果',
+        '',
+        f'- 项目: `{project}`',
+        f'- 时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+        '',
+    ]
     for label, path in results:
         if path:
             out_lines.append(f'## {label}')
@@ -1784,6 +2261,7 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
         print(f'\n✅ 结果已写入: {gen_path}')
     else:
         print(f'\n  [--dry-run 模式，未写入文件]')
+
 
 def cmd_gen_image(args):
     """直接根据 prompt 生图。支持 --style / --enhance / --count / --size / --project"""
@@ -1847,7 +2325,7 @@ def cmd_gen_image(args):
     no_enhance = False
     force_enhance = False
     dry_run = False
-    negative_prompt = ""
+    negative_prompt = ''
     seed = None
     steps = None
     cfg_scale = None
@@ -1860,62 +2338,128 @@ def cmd_gen_image(args):
     while i < len(args):
         if args[i] in ('--count', '-n') and i + 1 < len(args):
             try:
-                count = min(max(int(args[i+1]), 1), 6); i += 2; continue
-            except ValueError: pass
+                count = min(max(int(args[i + 1]), 1), 6)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--aspect', '-a') and i + 1 < len(args):
-            a = args[i+1].lower()
-            aspect_map = {'16:9':'1920x1080','9:16':'1080x1920','1:1':'1024x1024','4:3':'1024x768','3:2':'1200x800','21:9':'2560x1080','2:1':'1400x700','3:1':'1920x640','32:9':'3840x1080','3:4':'768x1024','2:3':'800x1200'}
+            a = args[i + 1].lower()
+            aspect_map = {
+                '16:9': '1920x1080',
+                '9:16': '1080x1920',
+                '1:1': '1024x1024',
+                '4:3': '1024x768',
+                '3:2': '1200x800',
+                '21:9': '2560x1080',
+                '2:1': '1400x700',
+                '3:1': '1920x640',
+                '32:9': '3840x1080',
+                '3:4': '768x1024',
+                '2:3': '800x1200',
+            }
             if a in aspect_map:
-                size = aspect_map[a]; print(f'  aspect {a} -> {size}')
+                size = aspect_map[a]
+                print(f'  aspect {a} -> {size}')
             else:
                 print(f'  unknown aspect: {a}, try 16:9,9:16,1:1,4:3,3:2,21:9,2:1,3:1')
-            i += 2; continue
+            i += 2
+            continue
         if args[i] in ('--size', '-s') and i + 1 < len(args):
-            s = args[i+1]
+            s = args[i + 1]
             if re.match(r'^\d+x\d+$', s):
-                size = s; i += 2; continue
+                size = s
+                i += 2
+                continue
         if args[i] in ('--style', '-sty') and i + 1 < len(args):
-            style_name = args[i+1].lower(); i += 2; continue
+            style_name = args[i + 1].lower()
+            i += 2
+            continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
-            project_dir = args[i+1]; i += 2; continue
+            project_dir = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--quality', '-q') and i + 1 < len(args):
-            v = args[i+1].lower(); quality = v if v in ('hd','standard','high','low') else 'standard'; i += 2; continue
+            v = args[i + 1].lower()
+            quality = v if v in ('hd', 'standard', 'high', 'low') else 'standard'
+            i += 2
+            continue
         if args[i] in ('--model', '-m') and i + 1 < len(args):
-            model_name = args[i+1]; i += 2; continue
+            model_name = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--save',) and i + 1 < len(args):
-            project_dir = args[i+1]; i += 2; continue
+            project_dir = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--select', '-sel') and i + 1 < len(args):
-            try: select_idx = max(int(args[i+1]), 1); i += 2; continue
-            except ValueError: pass
+            try:
+                select_idx = max(int(args[i + 1]), 1)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--from-file', '-f') and i + 1 < len(args):
-            from_file = args[i+1]; i += 2; continue
+            from_file = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--image', '-i') and i + 1 < len(args):
-            image_path = args[i+1]; i += 2; continue
+            image_path = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--describe', '-d') and i + 1 < len(args):
-            describe_path = args[i+1]; i += 2; continue
+            describe_path = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--compare',) and i + 1 < len(args):
-            compare_styles = [s.strip() for s in args[i+1].split(',') if s.strip()]
-            i += 2; continue
+            compare_styles = [s.strip() for s in args[i + 1].split(',') if s.strip()]
+            i += 2
+            continue
         if args[i] in ('--strength',) and i + 1 < len(args):
-            try: image_strength = min(max(float(args[i+1]), 0.1), 1.0); i += 2; continue
-            except ValueError: pass
+            try:
+                image_strength = min(max(float(args[i + 1]), 0.1), 1.0)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--enhance', '-e'):
-            no_enhance = False; force_enhance = True; i += 1; continue
+            no_enhance = False
+            force_enhance = True
+            i += 1
+            continue
         if args[i] in ('--no-enhance', '--raw'):
-            no_enhance = True; i += 1; continue
+            no_enhance = True
+            i += 1
+            continue
         if args[i] in ('--dry-run', '--show-prompt'):
-            dry_run = True; i += 1; continue
+            dry_run = True
+            i += 1
+            continue
         if args[i] in ('--negative', '-neg') and i + 1 < len(args):
-            negative_prompt = args[i+1]; i += 2; continue
+            negative_prompt = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--seed',) and i + 1 < len(args):
-            try: seed = max(int(args[i+1]), 1); i += 2; continue
-            except ValueError: pass
+            try:
+                seed = max(int(args[i + 1]), 1)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--steps',) and i + 1 < len(args):
-            try: steps = min(max(int(args[i+1]), 1), 100); i += 2; continue
-            except ValueError: pass
+            try:
+                steps = min(max(int(args[i + 1]), 1), 100)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--cfg-scale', '--cfg') and i + 1 < len(args):
-            try: cfg_scale = min(max(float(args[i+1]), 1.0), 30.0); i += 2; continue
-            except ValueError: pass
+            try:
+                cfg_scale = min(max(float(args[i + 1]), 1.0), 30.0)
+                i += 2
+                continue
+            except ValueError:
+                pass
         clean_args.append(args[i])
         i += 1
     prompt = ' '.join(clean_args)
@@ -1927,6 +2471,7 @@ def cmd_gen_image(args):
             print(f'  file not found: {describe_path}')
             return
         from PIL import Image as PILImage
+
         img = PILImage.open(dp)
         w, h = img.size
         fmt = img.format or 'PNG'
@@ -1944,7 +2489,7 @@ def cmd_gen_image(args):
         except:
             colors = ['unknown']
         # Build prompt for LLM
-        file_desc = f'File: {dp.name} ({kb}KB, {fmt}, {w}x{h})\nDominant colors: {', '.join(colors)}'
+        file_desc = f'File: {dp.name} ({kb}KB, {fmt}, {w}x{h})\nDominant colors: {", ".join(colors)}'
         llm_prompt = f'Describe this image in detail and generate an optimized English prompt for AI image generation. Image info:\n{file_desc}\n\nOutput: first a brief description of what the image likely contains, then an optimized prompt starting with "Prompt:". Include style, composition, lighting, colors, mood, quality markers.'
         print(f'  reading {dp.name} ({kb}KB, {fmt}, {w}x{h})')
         print(f'  asking LLM to describe and generate prompt...')
@@ -1965,7 +2510,7 @@ def cmd_gen_image(args):
     if image_path:
         ip = Path(image_path)
         if ip.exists():
-            print(f'  🖼️ 参考图: {ip.name} ({ip.stat().st_size//1024}KB)')
+            print(f'  🖼️ 参考图: {ip.name} ({ip.stat().st_size // 1024}KB)')
             if image_strength != 0.8:
                 print(f'  ⚡ 强度: {image_strength}')
         else:
@@ -1973,7 +2518,7 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
-    
+
     # --process: 本地图片处理 (检查 clean_args 而不是 prompt)
     proc_idx = -1
     for idx, a in enumerate(clean_args):
@@ -1987,39 +2532,56 @@ def cmd_gen_image(args):
             print(f'  file not found: {src}')
             return
         from PIL import Image, ImageFilter as IF, ImageDraw, ImageFont
+
         img = Image.open(sp)
         action = clean_args[proc_idx + 2] if proc_idx + 2 < len(clean_args) else 'resize'
-        rest = clean_args[proc_idx + 3:]
-        
+        rest = clean_args[proc_idx + 3 :]
+
         if action == 'resize':
             w = int(rest[0]) if rest and rest[0].lstrip('-').isdigit() else 800
             h = int(rest[1]) if len(rest) > 1 and rest[1].lstrip('-').isdigit() else 600
             img.thumbnail((w, h), Image.LANCZOS)
             out = attach / f'proc-resize-{sp.stem}.png'
-            img.save(out); print(f'  resized to {w}x{h}: {out.name}')
-            print(f'  ![proc]({minis_url(out)})'); return
+            img.save(out)
+            print(f'  resized to {w}x{h}: {out.name}')
+            print(f'  ![proc]({minis_url(out)})')
+            return
         elif action == 'filter':
             ft = rest[0] if rest else 'blur'
-            fm = {'blur':IF.BLUR,'contour':IF.CONTOUR,'detail':IF.DETAIL,'emboss':IF.EMBOSS,'sharpen':IF.SHARPEN}
-            if ft not in fm: print(f'  filters: {",".join(fm.keys())}'); return
+            fm = {
+                'blur': IF.BLUR,
+                'contour': IF.CONTOUR,
+                'detail': IF.DETAIL,
+                'emboss': IF.EMBOSS,
+                'sharpen': IF.SHARPEN,
+            }
+            if ft not in fm:
+                print(f'  filters: {",".join(fm.keys())}')
+                return
             img = img.filter(fm[ft])
             out = attach / f'proc-{ft}-{sp.stem}.png'
-            img.save(out); print(f'  filter {ft}: {out.name}')
-            print(f'  ![proc]({minis_url(out)})'); return
+            img.save(out)
+            print(f'  filter {ft}: {out.name}')
+            print(f'  ![proc]({minis_url(out)})')
+            return
         elif action == 'text':
             txt = ' '.join(rest) or 'Hi'
             draw = ImageDraw.Draw(img)
-            try: f = ImageFont.truetype('/system/fonts/DroidSansFallback.ttf', 48)
-            except: f = ImageFont.load_default()
-            b = draw.textbbox((0,0), txt, font=f)
-            draw.text(((img.width-(b[2]-b[0]))//2, (img.height-(b[3]-b[1]))//2), txt, font=f, fill='white')
+            try:
+                f = ImageFont.truetype('/system/fonts/DroidSansFallback.ttf', 48)
+            except:
+                f = ImageFont.load_default()
+            b = draw.textbbox((0, 0), txt, font=f)
+            draw.text(((img.width - (b[2] - b[0])) // 2, (img.height - (b[3] - b[1])) // 2), txt, font=f, fill='white')
             out = attach / f'proc-text-{sp.stem}.png'
-            img.save(out); print(f'  text overlay: {out.name}')
-            print(f'  ![proc]({minis_url(out)})'); return
+            img.save(out)
+            print(f'  text overlay: {out.name}')
+            print(f'  ![proc]({minis_url(out)})')
+            return
         else:
             print(f'  unknown action: {action}, use: resize/filter/text')
             return
-    
+
     # --from-file: 从文件读取多个 prompt，一行一条
     if from_file:
         fp = Path(from_file)
@@ -2032,7 +2594,19 @@ def cmd_gen_image(args):
             return
         style_desc = None
         if style_name:
-            sm = {'ghibli':'Studio Ghibli style','cyberpunk':'cyberpunk style','anime':'anime style','ink-wash':'Chinese ink wash','oil-painting':'oil painting style','pixel':'pixel art','vintage':'vintage photograph','cinematic':'cinematic style','steampunk':'steampunk style','ukiyo-e':'ukiyo-e style','sketch':'pencil sketch'}
+            sm = {
+                'ghibli': 'Studio Ghibli style',
+                'cyberpunk': 'cyberpunk style',
+                'anime': 'anime style',
+                'ink-wash': 'Chinese ink wash',
+                'oil-painting': 'oil painting style',
+                'pixel': 'pixel art',
+                'vintage': 'vintage photograph',
+                'cinematic': 'cinematic style',
+                'steampunk': 'steampunk style',
+                'ukiyo-e': 'ukiyo-e style',
+                'sketch': 'pencil sketch',
+            }
             style_desc = sm.get(style_name)
             if style_desc:
                 file_prompts = [f'{p}, {style_desc}' for p in file_prompts]
@@ -2041,17 +2615,18 @@ def cmd_gen_image(args):
         slug_base = fp.stem[:40]
         results = []
         for idx, p in enumerate(file_prompts):
-            label = f'{slug_base}-{idx+1}'
+            label = f'{slug_base}-{idx + 1}'
             out_path = attach / f'{label}.png'
-            print(f'  [{idx+1}/{len(file_prompts)}] {label}...')
+            print(f'  [{idx + 1}/{len(file_prompts)}] {label}...')
             path, err = gen_image(p, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale)
             if path:
                 results.append((label, path))
-                print(f'    OK ({path.stat().st_size//1024}KB)')
+                print(f'    OK ({path.stat().st_size // 1024}KB)')
             else:
                 print(f'    FAIL: {err[:60]}')
             if project_dir and path:
                 from shutil import copy2
+
                 copy2(path, proj / 'outputs' / out_path.name)
         if results:
             print()
@@ -2059,7 +2634,7 @@ def cmd_gen_image(args):
                 print(f'  ![label]({minis_url(path)})')
         print(f'done: {len(results)}/{len(file_prompts)}')
         return
-    
+
     # --select N: 从项目 prompts.md 提取第 N 个 prompt
     if select_idx is not None:
         if not project_dir:
@@ -2132,14 +2707,31 @@ def cmd_gen_image(args):
     print(f'  最终 prompt ({len(prompt)}字):')
     print(f'    {prompt[:120]}...' if len(prompt) > 120 else f'    {prompt}')
     if compare_styles:
-        sm = {'ghibli':'Studio Ghibli style','cyberpunk':'cyberpunk style','anime':'anime style','ink-wash':'Chinese ink wash','oil-painting':'oil painting','pixel':'pixel art','vintage':'vintage photo','cinematic':'cinematic','steampunk':'steampunk','ukiyo-e':'ukiyo-e','sketch':'sketch','minimal':'minimalist','watercolor':'watercolor','dark-fantasy':'dark fantasy'}
+        sm = {
+            'ghibli': 'Studio Ghibli style',
+            'cyberpunk': 'cyberpunk style',
+            'anime': 'anime style',
+            'ink-wash': 'Chinese ink wash',
+            'oil-painting': 'oil painting',
+            'pixel': 'pixel art',
+            'vintage': 'vintage photo',
+            'cinematic': 'cinematic',
+            'steampunk': 'steampunk',
+            'ukiyo-e': 'ukiyo-e',
+            'sketch': 'sketch',
+            'minimal': 'minimalist',
+            'watercolor': 'watercolor',
+            'dark-fantasy': 'dark fantasy',
+        }
         print(f'🎨 对比模式: {len(compare_styles)} 种风格')
         orig_prompt = prompt
         results = []
         base_slug = slug
         for st in compare_styles:
             style_desc = sm.get(st)
-            if not style_desc: print(f'  ⚠️ 未知风格: {st}'); continue
+            if not style_desc:
+                print(f'  ⚠️ 未知风格: {st}')
+                continue
             if dry_run:
                 styled_prompt = f'{orig_prompt}, {style_desc}'
                 print(f'  [{st}] prompt ({len(styled_prompt)}字): {styled_prompt[:80]}...')
@@ -2147,12 +2739,25 @@ def cmd_gen_image(args):
             styled_prompt = f'{orig_prompt}, {style_desc}'
             out_path = attach / f'{base_slug}-{st}.png'
             print(f'  [{st}] 生成 {out_path.name}...')
-            path, err = gen_image(styled_prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale, image_path, image_strength)
+            path, err = gen_image(
+                styled_prompt,
+                out_path,
+                size,
+                negative_prompt,
+                model_name,
+                quality,
+                seed,
+                steps,
+                cfg_scale,
+                image_path,
+                image_strength,
+            )
             if path:
                 results.append((st, path))
-                print(f'    OK ({path.stat().st_size//1024}KB)')
+                print(f'    OK ({path.stat().st_size // 1024}KB)')
                 if project_dir:
                     from shutil import copy2
+
                     copy2(path, proj / 'outputs' / out_path.name)
             else:
                 print(f'    FAIL: {err[:60]}')
@@ -2169,15 +2774,28 @@ def cmd_gen_image(args):
         print(f'  [--dry-run 模式，跳过 API 调用]')
         return
     for n in range(count):
-        suffix = f'-v{n+1}' if count > 1 else ''
+        suffix = f'-v{n + 1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
-        print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale, image_path, image_strength)
+        print(f'🎨 生成 {out_path.name}...' + (f' ({n + 1}/{count})' if count > 1 else ''))
+        path, err = gen_image(
+            prompt,
+            out_path,
+            size,
+            negative_prompt,
+            model_name,
+            quality,
+            seed,
+            steps,
+            cfg_scale,
+            image_path,
+            image_strength,
+        )
         if path:
             results.append(path)
-            print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
+            print(f'  ✅ {path.name} ({path.stat().st_size // 1024}KB)')
             if project_dir:
                 from shutil import copy2
+
                 proj = safe_project_path(project_dir)
                 proj_path = proj / 'outputs' / out_path.name
                 copy2(path, proj_path)
@@ -2197,21 +2815,46 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
     if not api_key:
         return None, 'ANGES_API_KEY 未设置'
     import json, tempfile, time
-    params = {'model': model, 'prompt': prompt, 'num_frames': num_frames, 'frame_rate': frame_rate, 'width': width, 'height': height}
+
+    params = {
+        'model': model,
+        'prompt': prompt,
+        'num_frames': num_frames,
+        'frame_rate': frame_rate,
+        'width': width,
+        'height': height,
+    }
     payload = json.dumps(params)
     tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    tmp.write(payload); tmp.close()
+    tmp.write(payload)
+    tmp.close()
     try:
         # 步骤 1: 创建视频任务
-        r = subprocess.run(['curl', '-s', '-X', 'POST', 'https://apihub.agnes-ai.com/v1/videos',
-            '-H', f'Authorization: Bearer {api_key}', '-H', 'Content-Type: application/json',
-            '-d', f'@{tmp.name}'], capture_output=True, text=True, timeout=120)
-        if Path(tmp.name).exists(): Path(tmp.name).unlink()
+        r = subprocess.run(
+            [
+                'curl',
+                '-s',
+                '-X',
+                'POST',
+                'https://apihub.agnes-ai.com/v1/videos',
+                '-H',
+                f'Authorization: Bearer {api_key}',
+                '-H',
+                'Content-Type: application/json',
+                '-d',
+                f'@{tmp.name}',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if Path(tmp.name).exists():
+            Path(tmp.name).unlink()
         if r.returncode != 0:
             return None, f'curl 返回 {r.returncode}'
         data = json.loads(r.stdout)
         if 'error' in data:
-            return None, f'API 错误: {data["error"].get("message","未知")}'
+            return None, f'API 错误: {data["error"].get("message", "未知")}'
         # 视频 API 返回格式: {"id":"task_xxx","video_id":"video_xxx"} 在根层级
         task_id = data.get('id', '')
         if not task_id:
@@ -2228,9 +2871,18 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
             time.sleep(poll_interval)
             if poll_interval < 15:
                 poll_interval = min(poll_interval * 1.5, 15)
-            r2 = subprocess.run(['curl', '-s', 'https://apihub.agnes-ai.com/v1/videos/' + task_id,
-                '-H', f'Authorization: Bearer {api_key}'],
-                capture_output=True, text=True, timeout=30)
+            r2 = subprocess.run(
+                [
+                    'curl',
+                    '-s',
+                    'https://apihub.agnes-ai.com/v1/videos/' + task_id,
+                    '-H',
+                    f'Authorization: Bearer {api_key}',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
             if r2.returncode != 0:
                 continue
             d2 = json.loads(r2.stdout)
@@ -2247,11 +2899,11 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
                     video_url = dd.get('url', '')
             if not status or status == 'unknown':
                 continue
-            print(f'  poll {attempt+1}: {status}' + (f' -> url ok' if video_url else ''))
+            print(f'  poll {attempt + 1}: {status}' + (f' -> url ok' if video_url else ''))
             if status == 'succeeded' and video_url:
                 break
             if status in ('failed', 'error'):
-                return None, f'任务失败: {d2.get("data",[{}])[0].get("error","未知")}'
+                return None, f'任务失败: {d2.get("data", [{}])[0].get("error", "未知")}'
             if status == 'canceled':
                 return None, '任务已取消'
             if attempt == max_polls - 1:
@@ -2265,8 +2917,8 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
     except Exception as e:
         return None, f'视频生成异常: {e}'
     finally:
-        if Path(tmp.name).exists(): Path(tmp.name).unlink()
-
+        if Path(tmp.name).exists():
+            Path(tmp.name).unlink()
 
 
 def cmd_exsearch(args):
@@ -2289,7 +2941,7 @@ def cmd_exsearch(args):
         return
     idx = json.loads(idx_path.read_text(encoding='utf-8'))
     entries = idx.get('entries', [])
-    
+
     # Parse --phase and --top
     filter_phase = None
     top_n = 8
@@ -2297,22 +2949,27 @@ def cmd_exsearch(args):
     i = 0
     while i < len(args):
         if args[i] == '--phase' and i + 1 < len(args):
-            filter_phase = int(args[i+1]); i += 2; continue
+            filter_phase = int(args[i + 1])
+            i += 2
+            continue
         if args[i] == '--top' and i + 1 < len(args):
-            top_n = min(max(int(args[i+1]), 1), 25); i += 2; continue
-        clean_args.append(args[i]); i += 1
-    
+            top_n = min(max(int(args[i + 1]), 1), 25)
+            i += 2
+            continue
+        clean_args.append(args[i])
+        i += 1
+
     query = ' '.join(clean_args).lower()
     keywords = [w for w in query.split() if len(w) >= 2]
-    
+
     if not keywords:
         # No query: show all files, optional phase filter
-        phase_names = {1:'诊断',2:'设计',3:'编码',4:'审核',5:'验证',6:'调试',7:'优化',8:'知识库'}
+        phase_names = {1: '诊断', 2: '设计', 3: '编码', 4: '审核', 5: '验证', 6: '调试', 7: '优化', 8: '知识库'}
         shown = [e for e in entries if filter_phase is None or filter_phase in e.get('phases', [])]
         shown = shown[:top_n]
         print(f'📚 external 文件 ({len(entries)} 总)')
         if filter_phase:
-            print(f'   筛选 Phase {filter_phase}-{phase_names.get(filter_phase,"")}: {len(shown)} 个')
+            print(f'   筛选 Phase {filter_phase}-{phase_names.get(filter_phase, "")}: {len(shown)} 个')
         else:
             print(f'   显示 {len(shown)}/{len(entries)} 个 (不加参数搜索全部)')
         print()
@@ -2328,7 +2985,7 @@ def cmd_exsearch(args):
             print()
         print(f'提示: omni.py search "<关键词>" 双路搜索知识库+external')
         return
-    
+
     # Search with keywords
     scored = []
     for e in entries:
@@ -2338,12 +2995,12 @@ def cmd_exsearch(args):
             scored.append((score, e))
     scored.sort(key=lambda x: -x[0])
     scored = scored[:top_n]
-    
+
     if not scored:
         print(f'未找到匹配 "{query}" 的文件。')
         print(f'提示: 用 exsearch (不加参数) 浏览全部，或减小关键词范围。')
         return
-    
+
     print(f'📚 external 搜索结果: {len(scored)} 个匹配 "{query}"')
     print()
     for score, e in scored:
@@ -2394,51 +3051,94 @@ def cmd_gen_video(args):
     i = 0
     while i < len(args):
         if args[i] in ('--count', '-n') and i + 1 < len(args):
-            try: count = min(max(int(args[i+1]), 1), 3); i += 2; continue
-            except ValueError: pass
+            try:
+                count = min(max(int(args[i + 1]), 1), 3)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--size', '-s') and i + 1 < len(args):
-            s = args[i+1]
+            s = args[i + 1]
             if re.match(r'^\d+x\d+$', s):
-                video_width, video_height = s.split('x'); video_width = int(video_width); video_height = int(video_height)
-            i += 2; continue
+                video_width, video_height = s.split('x')
+                video_width = int(video_width)
+                video_height = int(video_height)
+            i += 2
+            continue
         if args[i] in ('--model', '-m') and i + 1 < len(args):
-            video_model = args[i+1]; i += 2; continue
+            video_model = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--frames',) and i + 1 < len(args):
-            try: video_frames = max(int(args[i+1]), 9); video_frames = ((video_frames - 1) // 8) * 8 + 1; i += 2; continue
-            except ValueError: pass
+            try:
+                video_frames = max(int(args[i + 1]), 9)
+                video_frames = ((video_frames - 1) // 8) * 8 + 1
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--fps',) and i + 1 < len(args):
-            try: video_fps = max(int(args[i+1]), 1); i += 2; continue
-            except ValueError: pass
+            try:
+                video_fps = max(int(args[i + 1]), 1)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--duration', '-d') and i + 1 < len(args):
-            try: duration = max(float(args[i+1]), 0.5); i += 2; continue
-            except ValueError: pass
+            try:
+                duration = max(float(args[i + 1]), 0.5)
+                i += 2
+                continue
+            except ValueError:
+                pass
         if args[i] in ('--from-file', '-f') and i + 1 < len(args):
-            from_file = args[i+1]; i += 2; continue
+            from_file = args[i + 1]
+            i += 2
+            continue
         if args[i] in ('--enhance', '-e'):
-            force_enhance_video = True; i += 1; continue
+            force_enhance_video = True
+            i += 1
+            continue
         if args[i] in ('--aspect', '-a') and i + 1 < len(args):
-            a = args[i+1].lower()
-            am = {'16:9':'1920x1080','9:16':'1080x1920','1:1':'1024x1024','4:3':'1024x768','3:2':'1200x800','21:9':'2560x1080'}
+            a = args[i + 1].lower()
+            am = {
+                '16:9': '1920x1080',
+                '9:16': '1080x1920',
+                '1:1': '1024x1024',
+                '4:3': '1024x768',
+                '3:2': '1200x800',
+                '21:9': '2560x1080',
+            }
             if a in am:
-                ws, hs = am[a].split('x'); video_width, video_height = int(ws)//2, int(hs)//2
+                ws, hs = am[a].split('x')
+                video_width, video_height = int(ws) // 2, int(hs) // 2
                 print(f'  aspect {a} -> {video_width}x{video_height}')
             else:
                 print(f'  unknown aspect: {a}')
-            i += 2; continue
+            i += 2
+            continue
         if args[i] in ('--project', '-p') and i + 1 < len(args):
-            try: project_dir = args[i+1]; proj = safe_project_path(project_dir); (proj / 'outputs').mkdir(parents=True,exist_ok=True)
-            except: print(f'  invalid project: {project_dir}')
-            i += 2; continue
+            try:
+                project_dir = args[i + 1]
+                proj = safe_project_path(project_dir)
+                (proj / 'outputs').mkdir(parents=True, exist_ok=True)
+            except:
+                print(f'  invalid project: {project_dir}')
+            i += 2
+            continue
         if args[i] in ('--dry-run', '--show-prompt'):
-            dry_run = True; i += 1; continue
-        clean_args.append(args[i]); i += 1
+            dry_run = True
+            i += 1
+            continue
+        clean_args.append(args[i])
+        i += 1
     prompt = ' '.join(clean_args)
     if video_frames != 24:
         num_frames = video_frames
     else:
         num_frames = int(duration * video_fps)
         num_frames = ((num_frames - 1) // 8) * 8 + 1  # 对齐到 8n+1 格式
-    
+
     # --from-file: 读取多个 prompt 批量生成
     if from_file:
         fp = Path(from_file)
@@ -2455,23 +3155,33 @@ def cmd_gen_video(args):
         slug_base = fp.stem[:40]
         results = []
         for idx, pr in enumerate(all_prompts):
-            label = f'{slug_base}-{idx+1}'
+            label = f'{slug_base}-{idx + 1}'
             out_path = attach / f'{label}.mp4'
-            print(f'  [{idx+1}/{len(all_prompts)}] {label}...')
+            print(f'  [{idx + 1}/{len(all_prompts)}] {label}...')
             if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in pr):
                 print(f'    enhancing...')
                 enhanced = llm_enhance_prompt(pr)
-                if enhanced: pr = enhanced
+                if enhanced:
+                    pr = enhanced
             if dry_run:
                 print(f'    prompt: {pr[:60]}...')
                 results.append(out_path)
                 continue
-            path, err = gen_video(pr, out_path, num_frames=num_frames, frame_rate=video_fps, width=video_width, height=video_height, model=video_model)
+            path, err = gen_video(
+                pr,
+                out_path,
+                num_frames=num_frames,
+                frame_rate=video_fps,
+                width=video_width,
+                height=video_height,
+                model=video_model,
+            )
             if path:
                 results.append(path)
-                print(f'    OK ({path.stat().st_size//1024}KB)')
+                print(f'    OK ({path.stat().st_size // 1024}KB)')
                 if project_dir:
                     from shutil import copy2
+
                     copy2(path, proj / 'outputs' / out_path.name)
                     print(f'    synced to {proj.name}')
             else:
@@ -2482,34 +3192,44 @@ def cmd_gen_video(args):
                 print(f'  ![vid]({minis_url(path)})')
         print(f'done: {len(results)}/{len(all_prompts)}')
         return
-    
+
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
-    
+
     # 增强处理 (非 from-file 路径)
     if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in prompt):
         print(f'  enhancing prompt...')
         enhanced = llm_enhance_prompt(prompt)
-        if enhanced: prompt = enhanced
-    
+        if enhanced:
+            prompt = enhanced
+
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-video'
     results = []
     for n in range(count):
-        suffix = f'-v{n+1}' if count > 1 else ''
+        suffix = f'-v{n + 1}' if count > 1 else ''
         ext = '.mp4'
         out_path = attach / f'{slug}{suffix}{ext}'
-        print(f'🎬 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
+        print(f'🎬 生成 {out_path.name}...' + (f' ({n + 1}/{count})' if count > 1 else ''))
         if dry_run:
             print(f'  最终 prompt ({len(prompt)}字): {prompt[:80]}...')
             print(f'  [--dry-run 模式，跳过 API 调用]')
             return
-        path, err = gen_video(prompt, out_path, num_frames=video_frames, frame_rate=video_fps, width=video_width, height=video_height, model=video_model)
+        path, err = gen_video(
+            prompt,
+            out_path,
+            num_frames=video_frames,
+            frame_rate=video_fps,
+            width=video_width,
+            height=video_height,
+            model=video_model,
+        )
         if path:
             results.append(path)
             sz = path.stat().st_size
-            print(f'  ✅ {path.name} ({sz//1024}KB)')
+            print(f'  ✅ {path.name} ({sz // 1024}KB)')
             if project_dir:
                 from shutil import copy2
+
                 copy2(path, proj / 'outputs' / out_path.name)
                 print(f'  📦 已同步到项目: {proj.name}')
         else:
@@ -2521,28 +3241,32 @@ def cmd_gen_video(args):
             print(f'  ![{slug}]({minis_url(path)})')
 
 
-
 def llm_enhance_prompt(prompt_text):
     """调用 deepseek-v4-flash 扩写/增强 prompt。成功返回增强文本，否则返回 None。"""
     import tempfile, os, subprocess as _sp, json as _json
-    sys_msg = "You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition, colors, atmosphere. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation."
-    payload = _json.dumps({
-        "messages": [
-            {"role": "system", "content": sys_msg},
-            {"role": "user", "content": prompt_text}
-        ]
-    })
-    f = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
-    f.write(payload); f.close()
+
+    sys_msg = 'You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition, colors, atmosphere. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation.'
+    payload = _json.dumps(
+        {'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': prompt_text}]}
+    )
+    f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+    f.write(payload)
+    f.close()
     try:
-        r = _sp.run(["minis-model-use", "run", "--model", "deepseek-v4-flash", "--input", f.name], capture_output=True, text=True, timeout=60)
+        r = _sp.run(
+            ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         if r.returncode == 0:
             d = _json.loads(r.stdout)
-            e = d.get("text", "").strip()
+            e = d.get('text', '').strip()
             if e and len(e) > 30:
                 return e
     finally:
-        if os.path.exists(f.name): os.unlink(f.name)
+        if os.path.exists(f.name):
+            os.unlink(f.name)
     return None
 
 
@@ -2552,11 +3276,13 @@ def health_summary():
     pct = re.search(r'健康度:\s+\d+/\d+\s+\((\d+)%\)', text)
     return int(pct.group(1)) if pct else None, text
 
+
 def scan_summary():
     r = sh('python3 capability-scanner.py --json')
     if r.returncode != 0:
         return {}
     return json.loads(r.stdout)
+
 
 def cmd_dashboard():
     pct, health_text = health_summary()
@@ -2572,26 +3298,32 @@ def cmd_dashboard():
     for pr in project_dirs[:12]:
         try:
             st = project_status(pr)
-            project_rows.append(f"<tr><td>{html.escape(st['name'])}</td><td>{html.escape(st['domain_name'])}</td><td>{'✅' if st['has_execution'] else '—'}</td><td>{'✅' if st['has_report'] else '—'}</td><td>{html.escape(st['next'])}</td></tr>")
+            project_rows.append(
+                f'<tr><td>{html.escape(st["name"])}</td><td>{html.escape(st["domain_name"])}</td><td>{"✅" if st["has_execution"] else "—"}</td><td>{"✅" if st["has_report"] else "—"}</td><td>{html.escape(st["next"])}</td></tr>'
+            )
         except Exception:
             pass
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     color = '#4ec94e' if (pct or 0) >= 95 else '#f0a040' if (pct or 0) >= 80 else '#f05050'
     rows = []
-    for p in range(1,9):
+    for p in range(1, 9):
         count = sum(1 for e in idx.get('entries', []) if p in e.get('phases', []))
         rows.append(f'<tr><td>P{p}</td><td>{html.escape(PHASES[p][0])}</td><td>{count}</td></tr>')
     domain_rows = []
     for d in domains:
-        domain_rows.append(f"<tr><td>{html.escape(d.get('name',''))}</td><td>{html.escape(d.get('id',''))}</td><td>P{html.escape(str(d.get('default_phase','?')))}</td><td>{html.escape(d.get('template',''))}</td></tr>")
+        domain_rows.append(
+            f'<tr><td>{html.escape(d.get("name", ""))}</td><td>{html.escape(d.get("id", ""))}</td><td>P{html.escape(str(d.get("default_phase", "?")))}</td><td>{html.escape(d.get("template", ""))}</td></tr>'
+        )
     model_rows = []
     for m in models:
-        model_rows.append(f"<tr><td>{html.escape(m.get('id',''))}</td><td>{html.escape(','.join(m.get('modes',[])))}</td><td>{html.escape(str(m.get('window','?')))}</td></tr>")
-    page = f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omni-Agent Dashboard</title><style>
+        model_rows.append(
+            f'<tr><td>{html.escape(m.get("id", ""))}</td><td>{html.escape(",".join(m.get("modes", [])))}</td><td>{html.escape(str(m.get("window", "?")))}</td></tr>'
+        )
+    page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omni-Agent Dashboard</title><style>
 body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b0d12;color:#d6deff;margin:0;padding:18px;line-height:1.45}}.wrap{{max-width:760px;margin:auto}}.card{{background:#151927;border:1px solid #242b40;border-radius:14px;padding:16px;margin:12px 0}}h1{{font-size:24px}}h2{{font-size:16px;color:#9db2ff}}.big{{font-size:42px;font-weight:800;color:{color}}}table{{width:100%;border-collapse:collapse}}td,th{{border-bottom:1px solid #252b3d;padding:8px;text-align:left;font-size:13px}}code,pre{{background:#0f1320;border-radius:8px;padding:10px;display:block;overflow:auto;color:#bde0ff}}.grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.num{{font-size:24px;font-weight:700;color:#fff}}.muted{{color:#7f89a8;font-size:12px}}
 </style></head><body><div class="wrap"><h1>🌐 Omni-Agent Dashboard</h1><div class="muted">生成时间: {now}</div>
 <div class="card"><h2>系统健康</h2><div class="big">{pct if pct is not None else '?'}%</div><pre>{html.escape(health_text[-1800:])}</pre></div>
-<div class="grid"><div class="card"><div class="num">{len(models)}</div><div>可用模型</div></div><div class="card"><div class="num">{len(skills)}</div><div>技能</div></div><div class="card"><div class="num">{idx.get('total',0)}</div><div>external 参考文件</div></div><div class="card"><div class="num">{len(domains)}</div><div>能力域模板</div></div><div class="card"><div class="num">{len(project_dirs)}</div><div>Omni 项目</div></div><div class="card"><div class="num">{sum(len(v) for v in tools.values() if isinstance(v,list))}</div><div>工具</div></div></div>
+<div class="grid"><div class="card"><div class="num">{len(models)}</div><div>可用模型</div></div><div class="card"><div class="num">{len(skills)}</div><div>技能</div></div><div class="card"><div class="num">{idx.get('total', 0)}</div><div>external 参考文件</div></div><div class="card"><div class="num">{len(domains)}</div><div>能力域模板</div></div><div class="card"><div class="num">{len(project_dirs)}</div><div>Omni 项目</div></div><div class="card"><div class="num">{sum(len(v) for v in tools.values() if isinstance(v, list))}</div><div>工具</div></div></div>
 <div class="card"><h2>8 阶段资源覆盖</h2><table><tr><th>阶段</th><th>名称</th><th>参考文件数</th></tr>{''.join(rows)}</table></div>
 <div class="card"><h2>能力域覆盖</h2><table><tr><th>域</th><th>ID</th><th>默认阶段</th><th>模板</th></tr>{''.join(domain_rows)}</table></div>
 <div class="card"><h2>Omni 项目</h2><table><tr><th>项目</th><th>域</th><th>exec</th><th>report</th><th>下一步</th></tr>{''.join(project_rows)}</table></div>
@@ -2599,9 +3331,10 @@ body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgro
 <div class="card"><h2>入口命令</h2><pre>python3 /var/minis/skills/cycle-agent/omni.py route "你的需求"
 python3 /var/minis/skills/cycle-agent/omni.py search "关键词"
 python3 /var/minis/skills/cycle-agent/omni.py dashboard</pre></div>
-</div></body></html>'''
+</div></body></html>"""
     DASHBOARD.write_text(page, encoding='utf-8')
     print(f'✅ 已生成 {DASHBOARD}')
+
 
 def shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
@@ -2609,37 +3342,79 @@ def shell_quote(s):
 
 def dispatch(cmd, args):
     """命令分发"""
-    if cmd == 'status': cmd_status_impl(); return True
-    elif cmd == 'scan': cmd_scan(); return True
-    elif cmd == 'search': cmd_search(args); return True
-    elif cmd == 'phase': cmd_phase(args); return True
-    elif cmd == 'route': cmd_route(args); return True
-    elif cmd == 'dashboard': cmd_dashboard(); return True
-    elif cmd == 'run': cmd_run(args); return True
-    elif cmd == 'inspect': cmd_inspect(args); return True
-    elif cmd == 'domains': cmd_domains(args); return True
-    elif cmd == 'template': cmd_template(args); return True
-    elif cmd == 'scaffold': cmd_scaffold(args); return True
-    elif cmd == 'exec': cmd_exec(args); return True
-    elif cmd == 'projects': cmd_projects(args); return True
-    elif cmd == 'generate': cmd_generate(args); return True
-    elif cmd == 'gen-image': cmd_gen_image(args); return True
-    elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args); return True
-    elif cmd == 'exsearch': cmd_exsearch(args); return True
+    if cmd == 'status':
+        cmd_status_impl()
+        return True
+    elif cmd == 'scan':
+        cmd_scan()
+        return True
+    elif cmd == 'search':
+        cmd_search(args)
+        return True
+    elif cmd == 'phase':
+        cmd_phase(args)
+        return True
+    elif cmd == 'route':
+        cmd_route(args)
+        return True
+    elif cmd == 'dashboard':
+        cmd_dashboard()
+        return True
+    elif cmd == 'run':
+        cmd_run(args)
+        return True
+    elif cmd == 'inspect':
+        cmd_inspect(args)
+        return True
+    elif cmd == 'domains':
+        cmd_domains(args)
+        return True
+    elif cmd == 'template':
+        cmd_template(args)
+        return True
+    elif cmd == 'scaffold':
+        cmd_scaffold(args)
+        return True
+    elif cmd == 'exec':
+        cmd_exec(args)
+        return True
+    elif cmd == 'projects':
+        cmd_projects(args)
+        return True
+    elif cmd == 'generate':
+        cmd_generate(args)
+        return True
+    elif cmd == 'gen-image':
+        cmd_gen_image(args)
+        return True
+    elif cmd in ('gen-video', 'genvideo'):
+        cmd_gen_video(args)
+        return True
+    elif cmd == 'exsearch':
+        cmd_exsearch(args)
+        return True
     elif cmd in ('cu', 'computer-use'):
-        subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args]); return True
+        subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args])
+        return True
     elif cmd == 'mcp':
-        subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args]); return True
+        subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
+        return True
     elif cmd == 'tool':
-        subprocess.run([sys.executable, str(ROOT / 'tool.py'), *args]); return True
+        subprocess.run([sys.executable, str(ROOT / 'tool.py'), *args])
+        return True
     elif cmd == 'dev':
-        subprocess.run([sys.executable, str(ROOT / 'dev.py'), *args]); return True
+        subprocess.run([sys.executable, str(ROOT / 'dev.py'), *args])
+        return True
+    elif cmd == 'shell':
+        subprocess.run([sys.executable, str(ROOT / 'shell.py'), *args])
+        return True
     return False
 
 
 def llm_route(query):
     """用 LLM 判断用户意图，返回 (command, args_list) 或 None"""
     import tempfile, os, json as _json
+
     sys_msg = """You are a CLI router for Omni-Agent. Map the user's request to the BEST matching command and arguments.
 Available commands:
 - status - system health check
@@ -2665,14 +3440,20 @@ Reply ONLY with a JSON: {"cmd":"command_name","args":["arg1","arg2",...]}
 Use the minimal args needed. For gen-image tasks, extract the prompt. For Chinese input, still route to gen-image/gen-video. If unsure, use route as default."""
     payload = _json.dumps({'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': query}]})
     f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    f.write(payload); f.close()
+    f.write(payload)
+    f.close()
     try:
-        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
-                          capture_output=True, text=True, timeout=30)
+        r = subprocess.run(
+            ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
         if r.returncode == 0:
             d = _json.loads(r.stdout)
             txt = d.get('text', '').strip()
             import re as _re
+
             m = _re.search(r'\{.*?\}', txt, _re.DOTALL)
             if m:
                 result = _json.loads(m.group(0))
@@ -2680,7 +3461,8 @@ Use the minimal args needed. For gen-image tasks, extract the prompt. For Chines
                 args_list = result.get('args', [])
                 return cmd, args_list
     finally:
-        if os.path.exists(f.name): os.unlink(f.name)
+        if os.path.exists(f.name):
+            os.unlink(f.name)
     return 'route', [query]
 
 
@@ -2690,24 +3472,36 @@ def main():
         args = sys.argv[2:]
         if dispatch(cmd, args):
             return
-    
+
     # 没有命令 / 命令不匹配 → 自然语言路由
     query = ' '.join(sys.argv[1:]) if len(sys.argv) > 1 else ''
     if not query:
         print(__doc__)
         return
-    
+
     # 常见中文意图快速匹配 (不经过 LLM，更快更省)
     quick = [
-        (['状态','体检','健康','系统','有没有问题'], 'status', lambda q: []),
-        (['项目','总览','进展','完成度','统计','怎么样','完成'], 'projects', lambda q: ['--stats']),
-        (['搜索','查一下','找一下','资料','信息','搜一下'], 'search', lambda q: [q.replace('搜一下','').replace('搜索','').replace('查一下','').replace('找','').strip()] if not any(x in q for x in ['debug','bug','安全','漏洞','设计']) else None),
-        (['设计','海报','logo','banner','图片','出图','画一张','画'], 'gen-image', lambda q: [t for t in re.sub(r'^(画一张|画|设计)\s*', '', q).strip().split() if t]),
-        (['视频','短视频','影片','短片'], 'gen-video', lambda q: []),
-        (['模板','能力域','domain','能力'], 'domains', lambda q: []),
-        (['审查','代码','inspect','审计','安全','漏洞'], 'inspect', lambda q: ['/var/minis/skills/cycle-agent']),
-        (['仪表盘','dashboard','面板'], 'dashboard', lambda q: []),
-        (['帮助','命令','用法','说明','help'], 'help', lambda q: []),
+        (['状态', '体检', '健康', '系统', '有没有问题'], 'status', lambda q: []),
+        (['项目', '总览', '进展', '完成度', '统计', '怎么样', '完成'], 'projects', lambda q: ['--stats']),
+        (
+            ['搜索', '查一下', '找一下', '资料', '信息', '搜一下'],
+            'search',
+            lambda q: (
+                [q.replace('搜一下', '').replace('搜索', '').replace('查一下', '').replace('找', '').strip()]
+                if not any(x in q for x in ['debug', 'bug', '安全', '漏洞', '设计'])
+                else None
+            ),
+        ),
+        (
+            ['设计', '海报', 'logo', 'banner', '图片', '出图', '画一张', '画'],
+            'gen-image',
+            lambda q: [t for t in re.sub(r'^(画一张|画|设计)\s*', '', q).strip().split() if t],
+        ),
+        (['视频', '短视频', '影片', '短片'], 'gen-video', lambda q: []),
+        (['模板', '能力域', 'domain', '能力'], 'domains', lambda q: []),
+        (['审查', '代码', 'inspect', '审计', '安全', '漏洞'], 'inspect', lambda q: ['/var/minis/skills/cycle-agent']),
+        (['仪表盘', 'dashboard', '面板'], 'dashboard', lambda q: []),
+        (['帮助', '命令', '用法', '说明', 'help'], 'help', lambda q: []),
     ]
     for keywords, cmd_name, arg_fn in quick:
         if any(kw in query for kw in keywords):
@@ -2717,12 +3511,14 @@ def main():
             print(f'🤔 "{query}" → {cmd_name}')
             dispatch(cmd_name, args)
             return
-    
+
     # 走 LLM 路由
     print(f'🤔 理解意图: "{query}"')
     cmd, args_list = llm_route(query)
     print(f'➡️  执行: {cmd} {" ".join(args_list)}')
     print()
     dispatch(cmd, args_list)
+
+
 if __name__ == '__main__':
     main()
