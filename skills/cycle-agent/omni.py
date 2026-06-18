@@ -2544,34 +2544,119 @@ python3 /var/minis/skills/cycle-agent/omni.py dashboard</pre></div>
 def shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
-def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else 'help'
-    args = sys.argv[2:]
-    if cmd == 'status': cmd_status_impl()
-    elif cmd == 'scan': cmd_scan()
-    elif cmd == 'search': cmd_search(args)
-    elif cmd == 'phase': cmd_phase(args)
-    elif cmd == 'route': cmd_route(args)
-    elif cmd == 'dashboard': cmd_dashboard()
-    elif cmd == 'run': cmd_run(args)
-    elif cmd == 'inspect': cmd_inspect(args)
-    elif cmd == 'domains': cmd_domains(args)
-    elif cmd == 'template': cmd_template(args)
-    elif cmd == 'scaffold': cmd_scaffold(args)
-    elif cmd == 'exec': cmd_exec(args)
-    elif cmd == 'projects': cmd_projects(args)
-    elif cmd == 'generate': cmd_generate(args)
-    elif cmd == 'gen-image': cmd_gen_image(args)
-    elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args)
-    elif cmd == 'exsearch': cmd_exsearch(args)
-    elif cmd in ('cu', 'computer-use'):
-        r = subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args])
-        sys.exit(r.returncode)
-    elif cmd == 'mcp':
-        r = subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
-        sys.exit(r.returncode)
-    else:
-        print(__doc__)
 
+def dispatch(cmd, args):
+    """命令分发"""
+    if cmd == 'status': cmd_status_impl(); return True
+    elif cmd == 'scan': cmd_scan(); return True
+    elif cmd == 'search': cmd_search(args); return True
+    elif cmd == 'phase': cmd_phase(args); return True
+    elif cmd == 'route': cmd_route(args); return True
+    elif cmd == 'dashboard': cmd_dashboard(); return True
+    elif cmd == 'run': cmd_run(args); return True
+    elif cmd == 'inspect': cmd_inspect(args); return True
+    elif cmd == 'domains': cmd_domains(args); return True
+    elif cmd == 'template': cmd_template(args); return True
+    elif cmd == 'scaffold': cmd_scaffold(args); return True
+    elif cmd == 'exec': cmd_exec(args); return True
+    elif cmd == 'projects': cmd_projects(args); return True
+    elif cmd == 'generate': cmd_generate(args); return True
+    elif cmd == 'gen-image': cmd_gen_image(args); return True
+    elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args); return True
+    elif cmd == 'exsearch': cmd_exsearch(args); return True
+    elif cmd in ('cu', 'computer-use'):
+        subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args]); return True
+    elif cmd == 'mcp':
+        subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args]); return True
+    return False
+
+
+def llm_route(query):
+    """用 LLM 判断用户意图，返回 (command, args_list) 或 None"""
+    import tempfile, os, json as _json
+    sys_msg = """You are a CLI router for Omni-Agent. Map the user's request to the BEST matching command and arguments.
+Available commands:
+- status - system health check
+- scan - capability scan
+- search <query> - search knowledge base
+- route <query> - analyze which phase/domain fits the request
+- run <query> - generate execution plan
+- phase <N> - show phase assets (1-8)
+- inspect <dir> [-t python|web|generic] - code review
+- domains [query] - list or match domains
+- template <domain|query> - show domain template
+- scaffold <domain> <name> - create project workspace
+- exec <dir> - execute/advance a scaffold project
+- projects [--json|--stats] - project overview (for stats/completion queries use --stats)
+- generate <dir> [A|B|C|shot-N|all] -- generate images/video for project
+- gen-image <prompt> [--style --count --size --aspect] - generate image
+- gen-video <prompt> -- generate video
+- exsearch <query> [--phase N] - search external files
+- cu <instruction> or cu screen/tap/type/key - device control
+- dashboard - generate HTML dashboard
+
+Reply ONLY with a JSON: {"cmd":"command_name","args":["arg1","arg2",...]}
+Use the minimal args needed. For gen-image tasks, extract the prompt. For Chinese input, still route to gen-image/gen-video. If unsure, use route as default."""
+    payload = _json.dumps({'messages': [{'role': 'system', 'content': sys_msg}, {'role': 'user', 'content': query}]})
+    f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+    f.write(payload); f.close()
+    try:
+        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+                          capture_output=True, text=True, timeout=30)
+        if r.returncode == 0:
+            d = _json.loads(r.stdout)
+            txt = d.get('text', '').strip()
+            import re as _re
+            m = _re.search(r'\{.*?\}', txt, _re.DOTALL)
+            if m:
+                result = _json.loads(m.group(0))
+                cmd = result.get('cmd', 'route')
+                args_list = result.get('args', [])
+                return cmd, args_list
+    finally:
+        if os.path.exists(f.name): os.unlink(f.name)
+    return 'route', [query]
+
+
+def main():
+    if len(sys.argv) > 1:
+        cmd = sys.argv[1]
+        args = sys.argv[2:]
+        if dispatch(cmd, args):
+            return
+    
+    # 没有命令 / 命令不匹配 → 自然语言路由
+    query = ' '.join(sys.argv[1:]) if len(sys.argv) > 1 else ''
+    if not query:
+        print(__doc__)
+        return
+    
+    # 常见中文意图快速匹配 (不经过 LLM，更快更省)
+    quick = [
+        (['状态','体检','健康','系统','有没有问题'], 'status', lambda q: []),
+        (['项目','总览','进展','完成度','统计','怎么样','完成'], 'projects', lambda q: ['--stats']),
+        (['搜索','查一下','找一下','资料','信息','搜一下'], 'search', lambda q: [q.replace('搜一下','').replace('搜索','').replace('查一下','').replace('找','').strip()] if not any(x in q for x in ['debug','bug','安全','漏洞','设计']) else None),
+        (['设计','海报','logo','banner','图片','出图','画一张','画'], 'gen-image', lambda q: [q.replace('画一张','').replace('画','').replace('设计','').strip()] if not any(x in q for x in ['--','style','count','size']) else None),
+        (['视频','短视频','影片','短片'], 'gen-video', lambda q: []),
+        (['模板','能力域','domain','能力'], 'domains', lambda q: []),
+        (['审查','代码','inspect','审计','安全','漏洞'], 'inspect', lambda q: ['/var/minis/skills/cycle-agent']),
+        (['仪表盘','dashboard','面板'], 'dashboard', lambda q: []),
+        (['帮助','命令','用法','说明','help'], 'help', lambda q: []),
+    ]
+    for keywords, cmd_name, arg_fn in quick:
+        if any(kw in query for kw in keywords):
+            args = arg_fn(query)
+            if args is None:
+                break
+            print(f'🤔 "{query}" → {cmd_name}')
+            dispatch(cmd_name, args)
+            return
+    
+    # 走 LLM 路由
+    print(f'🤔 理解意图: "{query}"')
+    cmd, args_list = llm_route(query)
+    print(f'➡️  执行: {cmd} {" ".join(args_list)}')
+    print()
+    dispatch(cmd, args_list)
 if __name__ == '__main__':
     main()
