@@ -185,6 +185,151 @@ def handle_list_project(args):
 
 # ── Tool & Resource Definitions ───────────────────────────────────
 
+
+def handle_read_file(args):
+    """读取 /var/minis 下的文件。安全限制: 只允许 /var/minis 和 /var/minis/mounts"""
+    path = args.get('path', '')
+    if not path: return {'isError': True, 'result': '需要 path'}
+    target = Path(path).resolve()
+    allowed_prefixes = [Path('/var/minis').resolve()]
+    mounts = Path('/var/minis/mounts')
+    if mounts.exists():
+        for m in mounts.iterdir():
+            if m.is_dir():
+                allowed_prefixes.append(m.resolve())
+    if not any(str(target).startswith(str(prefix)) for prefix in allowed_prefixes):
+        return {'isError': True, 'result': f'不允许访问: {path} (限定 /var/minis)'}
+    if not target.exists():
+        return {'isError': True, 'result': f'文件不存在: {path}'}
+    if target.is_dir():
+        files = [str(f.relative_to(target)) for f in sorted(target.iterdir())[:80]]
+        return {'type': 'directory', 'entries': files}
+    if target.stat().st_size > 200000:
+        return {'isError': True, 'result': f'文件过大: {target.stat().st_size} bytes (>200KB)'}
+    try:
+        content = target.read_text(encoding='utf-8', errors='replace')
+        return {'type': 'file', 'path': path, 'size': len(content), 'content': content[:10000]}
+    except Exception as e:
+        return {'isError': True, 'result': f'读取失败: {e}'}
+
+
+def handle_ask_model(args):
+    """调用任意配置好的 LLM 模型"""
+    prompt = args.get('prompt', '')
+    model = args.get('model', 'deepseek-v4-flash')
+    system = args.get('system', '')
+    if not prompt: return {'isError': True, 'result': '需要 prompt'}
+    import tempfile, os, json as _json
+    msgs = []
+    if system: msgs.append({'role': 'system', 'content': system})
+    msgs.append({'role': 'user', 'content': prompt})
+    payload = _json.dumps({'messages': msgs})
+    f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+    f.write(payload); f.close()
+    try:
+        r = subprocess.run(['minis-model-use', 'run', '--model', model, '--input', f.name],
+                          capture_output=True, text=True, timeout=args.get('timeout', 60))
+        if r.returncode == 0:
+            d = _json.loads(r.stdout)
+            return {'response': d.get('text', ''), 'model': model, 'usage': d.get('usage', {})}
+        return {'isError': True, 'result': f'模型调用失败: {r.stderr[:300]}'}
+    finally:
+        if os.path.exists(f.name): os.unlink(f.name)
+
+
+def handle_enhance_prompt(args):
+    """用 LLM 增强/润色中文 prompt 为英文"""
+    text_input = args.get('text', '')
+    if not text_input: return {'isError': True, 'result': '需要 text'}
+    # Reuse the same logic
+    sys_msg = 'You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation.'
+    result = handle_ask_model({'prompt': text_input, 'system': sys_msg, 'model': args.get('model', 'deepseek-v4-flash'), 'timeout': args.get('timeout', 60)})
+    if result.get('isError'): return result
+    return {'original': text_input, 'enhanced': result.get('response', ''), 'original_length': len(text_input)}
+
+
+def handle_run_tests(args):
+    """运行单元测试"""
+    import subprocess as _sp
+    r = _sp.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], cwd=str(ROOT), capture_output=True, text=True, timeout=args.get('timeout', 60))
+    output = r.stdout + r.stderr
+    # Extract test summary
+    lines = output.splitlines()
+    summary = [l for l in lines if 'Ran' in l or 'FAILED' in l or 'OK' in l or 'test_' in l]
+    return {'output': output[-3000:], 'summary': summary[-5:], 'exit_code': r.returncode}
+
+
+def handle_scaffold_and_exec(args):
+    """一键创建+执行项目: scaffold → exec"""
+    domain = args.get('domain', '')
+    title = args.get('title', '')
+    if not domain or not title:
+        return {'isError': True, 'result': '需要 domain 和 title'}
+    r1 = run_omni('scaffold', domain, title, timeout=15)
+    if 'error' in r1.lower() or '未匹配' in r1:
+        return {'isError': True, 'result': f'scaffold 失败: {r1[:500]}'}
+    # 找到项目目录
+    proj_root = Path('/var/minis/workspace/omni-projects')
+    projects = sorted(proj_root.iterdir()) if proj_root.exists() else []
+    latest = None
+    for proj in projects:
+        if proj.is_dir() and title in proj.name:
+            latest = proj
+    if not latest:
+        return {'result': f'scaffold 成功，但未找到项目目录。\n{r1[:500]}'}
+    r2 = run_omni('exec', str(latest), timeout=args.get('exec_timeout', 60))
+    return {'scaffold_output': r1[:500], 'exec_output': r2[-2000:], 'project_path': str(latest)}
+
+
+def handle_device_info(args):
+    """获取 Android 设备信息"""
+    try:
+        r = subprocess.run(['android-device', 'all'], capture_output=True, text=True, timeout=15)
+        if r.returncode == 0:
+            try: return json.loads(r.stdout)
+            except: return {'raw': r.stdout[:2000]}
+        r2 = subprocess.run(['android-device', 'info'], capture_output=True, text=True, timeout=15)
+        return {'raw': (r.stdout + r.stderr + r2.stdout)[:2000]}
+    except Exception as e:
+        # 回退到 shell 命令
+        import subprocess as _sp
+        try:
+            r = _sp.run(['df', '-h', '/'], capture_output=True, text=True, timeout=5)
+            disk = r.stdout.strip()
+            r2 = _sp.run(['free', '-h'], capture_output=True, text=True, timeout=5)
+            mem = r2.stdout.strip()
+            return {'disk': disk, 'memory': mem}
+        except: return {'error': str(e)}
+
+
+def handle_clipboard(args):
+    """读写系统剪贴板"""
+    action = args.get('action', 'get')
+    text = args.get('text', '')
+    if action == 'set' and text:
+        r = subprocess.run(['android-clipboard', 'set', text], capture_output=True, text=True, timeout=10)
+        return {'ok': r.returncode == 0, 'action': 'set', 'text': text[:100]}
+    else:
+        r = subprocess.run(['android-clipboard', 'get'], capture_output=True, text=True, timeout=10)
+        return {'ok': r.returncode == 0, 'action': 'get', 'text': r.stdout.strip()[:500]}
+
+
+def handle_gen_batch(args):
+    """批量生图: 多个 prompt 一次出"""
+    prompts = args.get('prompts', [])
+    if not prompts or not isinstance(prompts, list):
+        return {'isError': True, 'result': '需要 prompts 数组'}
+    style = args.get('style', '')
+    results = []
+    for i, p in enumerate(prompts):
+        cmd = ['gen-image', p, '--dry-run']
+        if style: cmd += ['--style', style]
+        r = run_omni(*cmd, timeout=30)
+        results.append({'prompt': p, 'output': r[-300:]})
+        import time; time.sleep(1)
+    return {'results': results, 'count': len(prompts)}
+
+
 MCP_TOOLS = [
     {'name': 'android_shell', 'description': '执行 Android shell 命令 (pm/am/cmd 通过 Shizuku 特权)', 'inputSchema': {'type':'object', 'properties':{'command':{'type':'string'}, 'timeout':{'type':'integer'}}, 'required':['command']}},
     {'name': 'gen_image', 'description': 'Agnes API 生图 (支持中文/风格/多张变体)', 'inputSchema': {'type':'object', 'properties':{'prompt':{'type':'string','description':'图片描述'}, 'style':{'type':'string','description':'风格: ghibli/cyberpunk/anime/ink-wash 等'}, 'negative':{'type':'string'}, 'count':{'type':'integer','description':'1-6 张'}, 'quality':{'type':'string','description':'hd/standard'}, 'seed':{'type':'integer'}, 'steps':{'type':'integer'}, 'model':{'type':'string'}, 'dry_run':{'type':'boolean'}}, 'required':['prompt']}},
@@ -201,6 +346,14 @@ MCP_TOOLS = [
     {'name': 'dashboard', 'description': '生成动态仪表盘 HTML', 'inputSchema':{'type':'object','properties':{}}},
     {'name': 'list_styles', 'description': '列出所有 gen-image 风格预设', 'inputSchema':{'type':'object','properties':{}}},
     {'name': 'list_projects', 'description': '列出项目目录', 'inputSchema':{'type':'object','properties':{'path':{'type':'string'}}}},
+    {'name':'read_file','description':'读取 /var/minis 下的文件或目录列表','inputSchema':{'type':'object','properties':{'path':{'type':'string'}}},'required':['path']},
+    {'name':'ask_model','description':'调用本地 LLM 模型回答问题','inputSchema':{'type':'object','properties':{'prompt':{'type':'string'},'model':{'type':'string'},'system':{'type':'string'}}},'required':['prompt']},
+    {'name':'enhance_prompt','description':'用 LLM 增强中文为英文 prompt','inputSchema':{'type':'object','properties':{'text':{'type':'string'}}},'required':['text']},
+    {'name':'run_tests','description':'运行单元测试','inputSchema':{'type':'object','properties':{'timeout':{'type':'integer'}}}},
+    {'name':'scaffold_and_exec','description':'一键创建+执行 project','inputSchema':{'type':'object','properties':{'domain':{'type':'string'},'title':{'type':'string'}}},'required':['domain','title']},
+    {'name':'device_info','description':'Android 设备信息','inputSchema':{'type':'object','properties':{}}},
+    {'name':'clipboard','description':'读写系统剪贴板','inputSchema':{'type':'object','properties':{'action':{'type':'string'},'text':{'type':'string'}}}},
+    {'name':'gen_batch','description':'批量生图: 多个 prompt 各出一张','inputSchema':{'type':'object','properties':{'prompts':{'type':'array','items':{'type':'string'}}},'required':['prompts']}},
 ]
 
 MCP_RESOURCES = [
@@ -241,6 +394,9 @@ def handle_mcp_request(request):
             'omni_route': handle_route, 'gen_project': handle_gen_project,
             'dashboard': handle_dashboard, 'list_styles': handle_list_styles,
             'list_projects': handle_list_project,
+            'read_file': handle_read_file, 'ask_model': handle_ask_model, 'enhance_prompt': handle_enhance_prompt,
+            'run_tests': handle_run_tests, 'scaffold_and_exec': handle_scaffold_and_exec, 'device_info': handle_device_info,
+            'clipboard': handle_clipboard, 'gen_batch': handle_gen_batch,
         }
         fn = handlers.get(params.get('name',''))
         if not fn: return jsonrpc_error(req_id, -32601, f'未知工具: {params.get("name")}')
