@@ -15,7 +15,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py template <能力域或需求>
   python3 omni.py scaffold <domain|需求> <项目名>
   python3 omni.py exec <项目目录>
-  python3 omni.py projects
+  python3 omni.py projects [--json|--stats]
   python3 omni.py generate <项目目录> [shot|A|B|C|all]
   python3 omni.py gen-image <prompt>
   python3 omni.py gen-video <prompt>
@@ -1529,34 +1529,64 @@ def project_status(root):
 
 def cmd_projects(args):
     if args and args[0] in ('--help', '-h'):
-        print('用法: omni.py projects')
-        print('查看所有 scaffold 项目状态总览，含 gen/video/report/chart 列。')
+        print('用法: omni.py projects [--json] [--stats]')
+        print('查看所有 scaffold 项目状态总览。')
+        print('  --json  输出 JSON (用于 MCP/脚本)')
+        print('  --stats 输出聚合统计')
         return
+    
+    use_json = '--json' in args
+    use_stats = '--stats' in args
     
     root = Path('/var/minis/workspace/omni-projects')
     if not root.exists():
-        print('还没有 omni-projects。先运行: omni.py scaffold <domain|需求> <项目名>')
+        print([] if use_json else '还没有 omni-projects。先运行: omni.py scaffold <domain|需求> <项目名>')
         return
     projects = [p for p in sorted(root.iterdir()) if p.is_dir()]
     if not projects:
-        print('omni-projects 为空。')
+        print([] if use_json else 'omni-projects 为空。')
         return
     rows = [project_status(p) for p in projects]
-    print('# Omni Projects')
-    print('')
-    yn = lambda v: '✅' if v else '—'
-    yn2 = lambda v: '🎨' if v else '—'
-    yn3 = lambda v: '🎬' if v else '—'
-    print('| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |')
-    print('|---|---|---:|---:|---:|---:|---:|---:|---|')
-    for r in rows:
-        print(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
-    out = Path('/var/minis/workspace/omni-projects/PROJECTS.md')
-    lines = ['# Omni Projects', '', '| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |', '|---|---|---:|---:|---:|---:|---:|---:|---|']
-    for r in rows:
-        lines.append(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
-    out.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    print(f"\n✅ 已写入: {out}")
+    
+    if use_json:
+        output = []
+        for r in rows:
+            output.append({
+                'name': r['name'],
+                'domain': r['domain_name'],
+                'domain_id': r['domain_id'],
+                'plan': r['has_plan'],
+                'exec': r['has_execution'],
+                'gen': r.get('has_generation', False),
+                'report': r['has_report'],
+                'chart': r['has_chart'],
+                'video': r.get('has_video', False),
+                'next': r['next'],
+            })
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+        return
+    
+    if use_stats:
+        total = len(rows)
+        print(f'📊 Omni-Agent 项目统计 ({total} 个项目)')
+        print(f'')
+        for label, key in [('plan','has_plan'),('exec','has_execution'),('report','has_report')]:
+            c = sum(1 for r in rows if r[key])
+            print(f'  ✅ {label:7s} {c}/{total} ({c*100//total}%)')
+        for label, key in [('gen','has_generation'),('chart','has_chart'),('video','has_video')]:
+            c = sum(1 for r in rows if r.get(key, False))
+            print(f'  {"🎨" if label=="gen" else "📈" if label=="chart" else "🎬"} {label:7s} {c}/{total}')
+        print(f'')
+        domains = {}
+        for r in rows:
+            d = r['domain_name']
+            domains[d] = domains.get(d, 0) + 1
+        print(f'  能力域分布:')
+        max_c = max(domains.values()) if domains else 1
+        for d, c in sorted(domains.items()):
+            bar = '█' * c + '░' * (max_c - c)
+            print(f'    {d:12s} {bar} {c}')
+        return
 
 
 def _load_agnes_key():

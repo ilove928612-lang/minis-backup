@@ -139,8 +139,9 @@ def handle_inspect(args):
     return {'report': r[-6000:]}
 
 def handle_projects(args):
-    r = run_omni('projects', timeout=15)
-    return {'projects_table': r[-2000:]}
+    r = run_omni('projects', '--json', timeout=15)
+    try: return json.loads(r) if r.strip() else {'projects':[]}
+    except: return {'projects': r[-2000:]}
 
 def handle_search(args):
     q = args.get('query', '')
