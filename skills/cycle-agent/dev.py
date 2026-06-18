@@ -10,6 +10,8 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
   commit         智能提交 (分析变更→消息→提交)
+  changelog      从 Git 历史生成 CHANGELOG.md
+  version        查看版本/提交数/代码统计
   review         审查当前变更 (diff+安全)
   precommit      安装 Git pre-commit 钩子
   stats          项目统计
@@ -28,6 +30,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
 
 import json
 import os
+from datetime import datetime
 import re
 import subprocess
 import sys
@@ -274,6 +277,63 @@ def cmd_review():
         if re.search(pattern, diff_text): susp.append(desc)
     if susp: print(f'  WARN: {", ".join(susp)}')
     else: print('  OK: no secrets found')
+
+
+def cmd_changelog():
+    """从 Git 历史生成 CHANGELOG.md"""
+    print('📝 生成 CHANGELOG.md...')
+    r = subprocess.run(['git', 'log', '--oneline', '--no-decorate', '-100'],
+                      cwd=str(MINIS), capture_output=True, text=True, timeout=15)
+    commits = r.stdout.splitlines()
+    if not commits: print('  no commits'); return
+    
+    groups = {'feat': [], 'fix': [], 'refactor': [], 'docs': [], 'toolchain': [], 'other': []}
+    keywords = {'feat': ['新增','添加','add','feat','feature','gen-'],
+                'fix': ['修复','fix','修','bug'],
+                'refactor': ['重构','refactor','清理','优化','clean','remove','删除','重写'],
+                'docs': ['文档','doc','readme','README'],
+                'toolchain': ['工具链','toolchain','mcp','dev ','ci','test']}
+    for c in commits:
+        msg = c.split(' ', 1)[-1] if ' ' in c else c
+        cat = 'other'
+        for group, kws in keywords.items():
+            if any(k.lower() in msg.lower() for k in kws):
+                cat = group; break
+        groups[cat].append(msg[:72])
+    
+    lines = ['# CHANGELOG', '', f'> 自动生成于 {datetime.now().strftime("%Y-%m-%d %H:%M")}', '']
+    cat_names = {'feat':'🚀 新功能','fix':'🐛 修复','refactor':'🔧 重构','docs':'📖 文档','toolchain':'🛠️ 工具链','other':'📌 其他'}
+    for cat, name in cat_names.items():
+        if groups[cat]:
+            lines.append(f'## {name}')
+            for m in groups[cat][:30]:
+                lines.append(f'- {m}')
+            lines.append('')
+    
+    lines.append(f'---\n合计 {len(commits)} 次提交\n')
+    changelog = MINIS / 'CHANGELOG.md'
+    changelog.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    print(f'  ✅ {changelog} ({len(commits)} commits)')
+
+
+def cmd_version():
+    """查看/更新版本号"""
+    v_file = MINIS / 'pyproject.toml'
+    if v_file.exists():
+        text = v_file.read_text(encoding='utf-8')
+        for line in text.splitlines():
+            if 'version' in line and '=' in line:
+                ver = line.split('=')[-1].strip().strip('"').strip("'")
+                print(f'  📦 当前版本: {ver}')
+                break
+    
+    try:
+        r = subprocess.run(['git', 'log', '--oneline'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+        print(f'  📊 提交数: {len(r.stdout.splitlines())}')
+    except: pass
+    
+    total = sum(f.stat().st_size for f in CYCLE.glob('*.py') if f.is_file())
+    print(f'  📏 cycle-agent: {total//1024}KB / {len(list(CYCLE.glob("*.py")))} 个文件')
 
 
 def cmd_precommit():
@@ -542,6 +602,8 @@ def main():
         'lint': cmd_lint,
         'format': cmd_format,
         'safety': cmd_safety,
+        'changelog': cmd_changelog,
+        'version': cmd_version,
         'commit': cmd_commit,
         'review': cmd_review,
         'precommit': cmd_precommit,
