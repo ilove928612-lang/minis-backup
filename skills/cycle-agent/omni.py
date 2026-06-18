@@ -1534,7 +1534,7 @@ def extract_prompts(project):
     return [b.strip() for b in blocks if b.strip()]
 
 
-def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard', seed=None, steps=None, cfg_scale=None):
+def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agnes-image-2.1-flash', quality='standard', seed=None, steps=None, cfg_scale=None, image_path=None, image_strength=0.8):
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
@@ -1542,6 +1542,15 @@ def gen_image(prompt, out_path, size='1024x768', negative_prompt='', model='agne
     params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
         params['negative_prompt'] = negative_prompt
+    if image_path and Path(image_path).exists():
+        import base64
+        with open(image_path, 'rb') as f:
+            b64 = base64.b64encode(f.read()).decode('utf-8')
+        ext = Path(image_path).suffix.lower().replace('.', '')
+        mime = {'png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp'}.get(ext, 'image/png')
+        params['image'] = f'data:{mime};base64,{b64}'
+        if image_strength != 0.8:
+            params['strength'] = image_strength
     if seed is not None:
         params['seed'] = seed
     if steps is not None:
@@ -1773,9 +1782,9 @@ def cmd_gen_image(args):
         print('  --steps N           采样步数 (1-100, 默认 API 自动)')
         print('  --cfg-scale F      提示词引导强度 (1.0-30.0)')
         print('  --quality HD        画质: hd/standard (默认 standard)')
-        print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
+        print('  --strength F       图生图强度 0.1-1.0 (默认 0.8, 需 --image)')
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
-        print('  --process <路径>    本地图片处理: resize/filter/text (无需 API)')
+        print('  --image <路径>      参考图片路径 (图生图/变体)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
         print('  gen-image "一只柯基"')
@@ -1807,6 +1816,8 @@ def cmd_gen_image(args):
     size = '1024x768'
     project_dir = None
     select_idx = None
+    image_path = None
+    image_strength = 0.8
     no_enhance = False
     force_enhance = False
     dry_run = False
@@ -1852,6 +1863,11 @@ def cmd_gen_image(args):
             except ValueError: pass
         if args[i] in ('--from-file', '-f') and i + 1 < len(args):
             from_file = args[i+1]; i += 2; continue
+        if args[i] in ('--image', '-i') and i + 1 < len(args):
+            image_path = args[i+1]; i += 2; continue
+        if args[i] in ('--strength',) and i + 1 < len(args):
+            try: image_strength = min(max(float(args[i+1]), 0.1), 1.0); i += 2; continue
+            except ValueError: pass
         if args[i] in ('--enhance', '-e'):
             no_enhance = False; force_enhance = True; i += 1; continue
         if args[i] in ('--no-enhance', '--raw'):
@@ -1874,6 +1890,14 @@ def cmd_gen_image(args):
     prompt = ' '.join(clean_args)
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
+    if image_path:
+        ip = Path(image_path)
+        if ip.exists():
+            print(f'  🖼️ 参考图: {ip.name} ({ip.stat().st_size//1024}KB)')
+            if image_strength != 0.8:
+                print(f'  ⚡ 强度: {image_strength}')
+        else:
+            print(f'  ⚠️ 图片不存在: {image_path}')
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
@@ -2042,7 +2066,7 @@ def cmd_gen_image(args):
         suffix = f'-v{n+1}' if count > 1 else ''
         out_path = attach / f'{slug}{suffix}.png'
         print(f'🎨 生成 {out_path.name}...' + (f' ({n+1}/{count})' if count > 1 else ''))
-        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale)
+        path, err = gen_image(prompt, out_path, size, negative_prompt, model_name, quality, seed, steps, cfg_scale, image_path, image_strength)
         if path:
             results.append(path)
             print(f'  ✅ {path.name} ({path.stat().st_size//1024}KB)')
