@@ -1840,6 +1840,7 @@ def cmd_gen_image(args):
         print('  --style NAME      风格预设 (--list-styles 查看)')
         print('  --count N         生成 N 张变体')
         print('  --size WxH        自定义尺寸 (如 1920x1080)')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 9:16, 1:1, 4:3, 3:2)')
         print('  --enhance          扩写/优化 prompt (中英文均适用)')
         print('  --no-enhance       跳过自动扩写')
         print('  --dry-run           只看最终 prompt，不调 API')
@@ -1901,6 +1902,14 @@ def cmd_gen_image(args):
             try:
                 count = min(max(int(args[i+1]), 1), 6); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--aspect', '-a') and i + 1 < len(args):
+            a = args[i+1].lower()
+            aspect_map = {'16:9':'1920x1080','9:16':'1080x1920','1:1':'1024x1024','4:3':'1024x768','3:2':'1200x800','21:9':'2560x1080','2:1':'1400x700','3:1':'1920x640','32:9':'3840x1080','3:4':'768x1024','2:3':'800x1200'}
+            if a in aspect_map:
+                size = aspect_map[a]; print(f'  aspect {a} -> {size}')
+            else:
+                print(f'  unknown aspect: {a}, try 16:9,9:16,1:1,4:3,3:2,21:9,2:1,3:1')
+            i += 2; continue
         if args[i] in ('--size', '-s') and i + 1 < len(args):
             s = args[i+1]
             if re.match(r'^\d+x\d+$', s):
