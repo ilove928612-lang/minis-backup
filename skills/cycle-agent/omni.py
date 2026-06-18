@@ -1775,11 +1775,8 @@ def cmd_gen_image(args):
         print('  --quality HD        画质: hd/standard (默认 standard)')
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
+        print('  --process <路径>    本地图片处理: resize/filter/text (无需 API)')
         print('  --project <目录>   输出同步到项目目录')
-        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
-        print('  --project <目录>   同步输出到项目目录')
-        print('  --enhance          扩写 prompt (中文自动增强)')
-        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  gen-image "一只柯基"')
         print('  gen-image "cyberpunk city" --style cyberpunk --count 3')
@@ -1880,6 +1877,52 @@ def cmd_gen_image(args):
     if project_dir:
         proj = safe_project_path(project_dir)
         (proj / 'outputs').mkdir(exist_ok=True)
+    
+    # --process: 本地图片处理 (检查 clean_args 而不是 prompt)
+    proc_idx = -1
+    for idx, a in enumerate(clean_args):
+        if a == '--process':
+            proc_idx = idx
+            break
+    if proc_idx >= 0 and proc_idx + 1 < len(clean_args):
+        src = clean_args[proc_idx + 1]
+        sp = Path(src)
+        if not sp.exists():
+            print(f'  file not found: {src}')
+            return
+        from PIL import Image, ImageFilter as IF, ImageDraw, ImageFont
+        img = Image.open(sp)
+        action = clean_args[proc_idx + 2] if proc_idx + 2 < len(clean_args) else 'resize'
+        rest = clean_args[proc_idx + 3:]
+        
+        if action == 'resize':
+            w = int(rest[0]) if rest and rest[0].lstrip('-').isdigit() else 800
+            h = int(rest[1]) if len(rest) > 1 and rest[1].lstrip('-').isdigit() else 600
+            img.thumbnail((w, h), Image.LANCZOS)
+            out = attach / f'proc-resize-{sp.stem}.png'
+            img.save(out); print(f'  resized to {w}x{h}: {out.name}')
+            print(f'  ![proc]({minis_url(out)})'); return
+        elif action == 'filter':
+            ft = rest[0] if rest else 'blur'
+            fm = {'blur':IF.BLUR,'contour':IF.CONTOUR,'detail':IF.DETAIL,'emboss':IF.EMBOSS,'sharpen':IF.SHARPEN}
+            if ft not in fm: print(f'  filters: {",".join(fm.keys())}'); return
+            img = img.filter(fm[ft])
+            out = attach / f'proc-{ft}-{sp.stem}.png'
+            img.save(out); print(f'  filter {ft}: {out.name}')
+            print(f'  ![proc]({minis_url(out)})'); return
+        elif action == 'text':
+            txt = ' '.join(rest) or 'Hi'
+            draw = ImageDraw.Draw(img)
+            try: f = ImageFont.truetype('/system/fonts/DroidSansFallback.ttf', 48)
+            except: f = ImageFont.load_default()
+            b = draw.textbbox((0,0), txt, font=f)
+            draw.text(((img.width-(b[2]-b[0]))//2, (img.height-(b[3]-b[1]))//2), txt, font=f, fill='white')
+            out = attach / f'proc-text-{sp.stem}.png'
+            img.save(out); print(f'  text overlay: {out.name}')
+            print(f'  ![proc]({minis_url(out)})'); return
+        else:
+            print(f'  unknown action: {action}, use: resize/filter/text')
+            return
     
     # --from-file: 从文件读取多个 prompt，一行一条
     if from_file:
