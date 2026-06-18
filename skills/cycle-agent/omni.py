@@ -105,6 +105,7 @@ def cmd_domains(args):
         print('用法: omni.py domains [需求]')
         print('列出或匹配能力域模板。')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -134,6 +135,7 @@ def cmd_template(args):
         print('用法: omni.py template <domain|需求>')
         print('打印能力域模板内容。可用: security/data/creative/film/research/documentation')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -203,6 +205,7 @@ def cmd_phase(args):
         print('查看某个 Phase 的所有参考资产。')
         print('阶段: 1诊断 2设计 3编码 4审核 5验证 6调试 7优化 8知识库')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -221,6 +224,7 @@ def cmd_route(args):
         print('用法: omni.py route <需求>')
         print('根据用户需求自动路由到合适的 Phase 和能力域。')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -364,6 +368,7 @@ def cmd_run(args):
         print('用法: omni.py run <需求>')
         print('生成能力域专用执行计划，保存到 workspace/omni-runs/')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -579,6 +584,7 @@ def cmd_inspect(args):
         print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
         print('审查项目目录结构、识别问题、给出修复建议。自动生成 Markdown + HTML 报告。')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -685,6 +691,7 @@ def cmd_scaffold(args):
         print('创建能力域工作区。支持 6 个能力域:')
         print('  data / security / creative / film / research / documentation')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -1373,6 +1380,7 @@ def cmd_exec(args):
         print('用法: omni.py exec <项目目录>')
         print('执行 scaffold 项目: 数据分析/安全扫描/文档生成/研究分析/创意出图')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -1416,7 +1424,7 @@ def cmd_exec(args):
             try:
                 summary, summary_path = write_creative_outputs(root, brief)
                 lines += ['## 执行结果', f'- 用途: {summary["usage"]}', f'- 受众: {summary["audience"]}', f'- 尺寸: {summary["size"]}', f'- 风格: {summary["style"]}', f'- prompts.md 已生成（3 个方向）', f'- summary: `{summary_path}`', '']
-                lines += ['## 下一步', '- 选择 1 个方向，用 `omni.py template creative` 查看完整模板。', '- 若要生图，产物保存到 `/var/minis/attachments/` 并内联展示。', '- 每次迭代只改 1-2 个变量。']
+                lines += ['## 下一步', '- 运行 `python3 omni.py generate .` 直接出图 (A/B/C/all)', '- 或运行 `python3 omni.py generate . A` 只出方向 A', '- 若要微调 prompt 内容，用 `omni.py template creative` 查看完整模板。']
             except Exception as e:
                 lines += ['## 执行结果', f'- 生成失败: {e}']
     elif domain_id == 'film':
@@ -1426,7 +1434,8 @@ def cmd_exec(args):
         else:
             try:
                 summary, summary_path = write_film_outputs(root, brief)
-                lines += ['## 执行结果', f'- 平台: {summary["platform"]}', f'- 时长: {summary["duration"]}', f'- 受众: {summary["audience"]}', f'- 情绪: {summary["mood"]}', f'- storyboard.md 已生成', f'- prompts.md 已生成', f'- summary: `{summary_path}`']
+                lines += ['## 执行结果', f'- 平台: {summary["platform"]}', f'- 时长: {summary["duration"]}', f'- 受众: {summary["audience"]}', f'- 情绪: {summary["mood"]}', f'- storyboard.md 已生成', f'- prompts.md 已生成', f'- summary: `{summary_path}`', '']
+                lines += ['## 下一步', '- 运行 `python3 omni.py generate .` 出图/视频 (shot-N/all)', '- 或运行 `python3 omni.py generate . shot-1` 只出第 1 镜']
             except Exception as e:
                 lines += ['## 执行结果', f'- 生成失败: {e}']
     elif domain_id == 'research':
@@ -1828,7 +1837,8 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
         if is_video:
             path, err = gen_video(prompts[i], out_path, num_frames=17)
         else:
-            path, err = gen_image(prompts[i], out_path, '1024x768')
+            img_kwargs = {'model': gen_model} if gen_model else {}
+            path, err = gen_image(prompts[i], out_path, '1024x768', **img_kwargs)
         if path:
             results.append((label, path))
             sz = path.stat().st_size
@@ -1879,6 +1889,7 @@ def cmd_gen_image(args):
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
         print('  --project <目录>   输出同步到项目目录')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -2203,6 +2214,7 @@ def cmd_exsearch(args):
         print('用法: omni.py exsearch <关键词> [--phase N] [--top N]')
         print('搜索 external 参考文件库 (51 个 agent prompt)。')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -2297,6 +2309,7 @@ def cmd_gen_video(args):
         print('  --size WxH         分辨率 (默认 512x512)')
         print('  视频参数: 约 1.4 秒 (17帧/12fps/512x512)')
         print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --project <目录>   同步输出到项目目录')
         print('  --enhance          扩写 prompt (中文自动增强)')
         print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
@@ -2314,6 +2327,7 @@ def cmd_gen_video(args):
     video_height = 512
     dry_run = False
     from_file = None
+    project_dir = None
     force_enhance_video = False
     clean_args = []
     i = 0
@@ -2349,6 +2363,10 @@ def cmd_gen_video(args):
                 print(f'  aspect {a} -> {video_width}x{video_height}')
             else:
                 print(f'  unknown aspect: {a}')
+            i += 2; continue
+        if args[i] in ('--project', '-p') and i + 1 < len(args):
+            try: project_dir = args[i+1]; proj = safe_project_path(project_dir); (proj / 'outputs').mkdir(parents=True,exist_ok=True)
+            except: print(f'  invalid project: {project_dir}')
             i += 2; continue
         if args[i] in ('--dry-run', '--show-prompt'):
             dry_run = True; i += 1; continue
@@ -2391,6 +2409,10 @@ def cmd_gen_video(args):
             if path:
                 results.append(path)
                 print(f'    OK ({path.stat().st_size//1024}KB)')
+                if project_dir:
+                    from shutil import copy2
+                    copy2(path, proj / 'outputs' / out_path.name)
+                    print(f'    synced to {proj.name}')
             else:
                 print(f'    FAIL: {err[:60]}')
         if results:
@@ -2424,7 +2446,11 @@ def cmd_gen_video(args):
         if path:
             results.append(path)
             sz = path.stat().st_size
-            print(f'  ✅ {path.name} ({sz//1024}KB, {duration:.1f}s)')
+            print(f'  ✅ {path.name} ({sz//1024}KB)')
+            if project_dir:
+                from shutil import copy2
+                copy2(path, proj / 'outputs' / out_path.name)
+                print(f'  📦 已同步到项目: {proj.name}')
         else:
             print(f'  ❌ {err}')
             break
