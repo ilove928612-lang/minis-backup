@@ -21,6 +21,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py gen-video <prompt>
   python3 omni.py exsearch <关键词>
   python3 omni.py cu <指令>
+  python3 omni.py mcp [--port 8080]
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -2349,6 +2350,9 @@ def main():
     elif cmd == 'exsearch': cmd_exsearch(args)
     elif cmd in ('cu', 'computer-use'):
         r = subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args])
+        sys.exit(r.returncode)
+    elif cmd == 'mcp':
+        r = subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
         sys.exit(r.returncode)
     else:
         print(__doc__)
