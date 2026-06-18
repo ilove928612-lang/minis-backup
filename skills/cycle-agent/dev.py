@@ -7,6 +7,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
 
 命令:
   hook <子命令>    Hook 系统 (status/install/rules)
+  feature [需求]   特性开发工作流 (7 阶段)
   format         代码格式化 (ruff)
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
@@ -444,6 +445,92 @@ def cmd_hook():
     print('  Hook 子命令: status / install / rules / create <name>')
 
 
+
+def cmd_feature():
+    """7 阶段特性开发工作流 (基于 Claude Code feature-dev)"""
+    args_list = sys.argv[sys.argv.index('feature') + 1:] if 'feature' in sys.argv else []
+    requirement = ' '.join(args_list) if args_list else ''
+    
+    print('📋 特性开发工作流')
+    print('')
+    
+    phases = [
+        ('1. 需求理解', '明确要做什么'),
+        ('2. 代码探索', '理解现有代码结构'),
+        ('3. 架构设计', '设计方案和接口'),
+        ('4. 实现计划', '拆解为可执行步骤'),
+        ('5. 编写代码', '逐步实现'),
+        ('6. 审查', '验证质量和正确性'),
+        ('7. 测试', '确保可用'),
+    ]
+    
+    for title, desc in phases:
+        print(f'  {title:20s} {desc}')
+    print()
+    
+    if not requirement:
+        print('  用法: dev feature <需求描述>')
+        print('  例:  dev feature "添加 gen-image --upscale 参数"')
+        print()
+        print('  流程说明:')
+        print('  1. 先理解需求和现有代码')
+        print('  2. 设计方案后再写代码')
+        print('  3. 实现后审查+测试')
+        return
+    
+    # Phase 1: 生成特性开发计划
+    print(f'🎯 需求: {requirement}')
+    print()
+    
+    # 分析变更影响
+    changes = subprocess.run(['git', 'diff', '--stat', 'HEAD~5'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    
+    llm_prompt = f"""You are a senior developer planning a feature implementation.
+
+Feature: {requirement}
+
+This is a Python project (omni-agent, 7000+ lines, CLI tool for image generation/device control/dev toolchain).
+The main file is skills/cycle-agent/omni.py.
+
+Generate a feature development plan with these sections:
+1. **Requirements** - what needs to be built, edge cases, constraints
+2. **Code exploration needed** - which files/functions to read
+3. **Design decisions** - architecture choices, interface changes
+4. **Implementation steps** - ordered, each with file and function
+5. **Verification** - how to test
+
+Keep it concise and actionable. Focus on what files to change and how."""
+    
+    print('  🤖 LLM 正在分析需求...')
+    try:
+        import tempfile, os, json as _json
+        pl = _json.dumps({'messages': [{'role': 'user', 'content': llm_prompt}]})
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False); f.write(pl); f.close()
+        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+                          capture_output=True, text=True, timeout=60)
+        if os.path.exists(f.name): os.unlink(f.name)
+        if r.returncode == 0:
+            d = _json.loads(r.stdout)
+            plan = d.get('text', '').strip()
+            if plan:
+                print()
+                for line in plan.splitlines():
+                    if line.startswith('#'):
+                        print(f'\n{line}')
+                    else:
+                        print(f'  {line}')
+                print()
+                print(f'  特性开发计划已生成。按 7 阶段推进:')
+                for title, desc in phases:
+                    print(f'    {title:20s} {desc}')
+                return
+    except: pass
+    
+    print('  LLM 分析失败，手动推进以下阶段:')
+    for title, desc in phases:
+        print(f'    {title:20s} {desc}')
+
+
 def cmd_format():
     """代码格式化 (ruff)"""
     if not _tool_ok('ruff'):
@@ -703,6 +790,7 @@ def main():
         'safety': cmd_safety,
         'changelog': cmd_changelog,
         'version': cmd_version,
+        'feature': cmd_feature,
         'hook': cmd_hook,
         'commit': cmd_commit,
         'commit-push': cmd_commit_push,
