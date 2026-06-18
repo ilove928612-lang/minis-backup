@@ -104,6 +104,9 @@ def cmd_domains(args):
     if args and args[0] in ('--help', '-h'):
         print('用法: omni.py domains [需求]')
         print('列出或匹配能力域模板。')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  domains                         # 列出全部')
         print('  domains "帮我分析 CSV 数据"       # 匹配')
@@ -130,6 +133,9 @@ def cmd_template(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py template <domain|需求>')
         print('打印能力域模板内容。可用: security/data/creative/film/research/documentation')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  template security')
         print('  template data')
@@ -196,6 +202,9 @@ def cmd_phase(args):
         print('用法: omni.py phase <1-8>')
         print('查看某个 Phase 的所有参考资产。')
         print('阶段: 1诊断 2设计 3编码 4审核 5验证 6调试 7优化 8知识库')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  phase 4')
         return
@@ -211,6 +220,9 @@ def cmd_route(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py route <需求>')
         print('根据用户需求自动路由到合适的 Phase 和能力域。')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  route "帮我分析 CSV 数据"')
         print('  route "审查这个项目的代码质量"')
@@ -351,6 +363,9 @@ def cmd_run(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py run <需求>')
         print('生成能力域专用执行计划，保存到 workspace/omni-runs/')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  run "帮我分析 CSV 数据并画图"')
         print('  run "审计这个项目有没有安全漏洞"')
@@ -563,6 +578,9 @@ def cmd_inspect(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py inspect <目录> [--type python|web|generic|auto]')
         print('审查项目目录结构、识别问题、给出修复建议。自动生成 Markdown + HTML 报告。')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  inspect /var/minis/skills/cycle-agent')
         print('  inspect /var/minis/skills/cycle-agent --type python')
@@ -666,6 +684,9 @@ def cmd_scaffold(args):
         print('用法: omni.py scaffold <domain|需求> <项目名>')
         print('创建能力域工作区。支持 6 个能力域:')
         print('  data / security / creative / film / research / documentation')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  scaffold data 销售数据分析')
         print('  scaffold film "30秒短视频"')
@@ -1351,6 +1372,9 @@ def cmd_exec(args):
     if not args or args[0] in ('--help', '-h'):
         print('用法: omni.py exec <项目目录>')
         print('执行 scaffold 项目: 数据分析/安全扫描/文档生成/研究分析/创意出图')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  exec /var/minis/workspace/omni-projects/销售数据分析')
         print('  在项目目录内: exec .')
@@ -1854,6 +1878,9 @@ def cmd_gen_image(args):
         print('  --select N         从项目 prompts.md 取第 N 个 prompt 出图 (需 --project)')
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
         print('  --project <目录>   输出同步到项目目录')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  gen-image "一只柯基"')
         print('  gen-image "cyberpunk city" --style cyberpunk --count 3')
@@ -2175,6 +2202,9 @@ def cmd_exsearch(args):
     if args and args[0] in ('--help', '-h'):
         print('用法: omni.py exsearch <关键词> [--phase N] [--top N]')
         print('搜索 external 参考文件库 (51 个 agent prompt)。')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  exsearch "debug bug review"')
         print('  exsearch "security audit" --phase 4')
@@ -2266,9 +2296,14 @@ def cmd_gen_video(args):
         print('  --fps N            帧率 (默认 12)')
         print('  --size WxH         分辨率 (默认 512x512)')
         print('  视频参数: 约 1.4 秒 (17帧/12fps/512x512)')
+        print('  --aspect W:H      快捷宽高比 (如 16:9, 1:1, 4:3)')
+        print('  --enhance          扩写 prompt (中文自动增强)')
+        print('  --from-file <路径>  从文件批量生成 (每行一个 prompt)')
         print('例:')
         print('  gen-video "A cat playing"')
         print('  gen-video "cyberpunk city rain" --count 2')
+        print('  gen-video --from-file prompts.txt')
+        print('  gen-video "一只奔跑的猫" --enhance')
         return
     count = 1
     duration = 2.0
@@ -2278,6 +2313,8 @@ def cmd_gen_video(args):
     video_width = 512
     video_height = 512
     dry_run = False
+    from_file = None
+    force_enhance_video = False
     clean_args = []
     i = 0
     while i < len(args):
@@ -2300,6 +2337,19 @@ def cmd_gen_video(args):
         if args[i] in ('--duration', '-d') and i + 1 < len(args):
             try: duration = max(float(args[i+1]), 0.5); i += 2; continue
             except ValueError: pass
+        if args[i] in ('--from-file', '-f') and i + 1 < len(args):
+            from_file = args[i+1]; i += 2; continue
+        if args[i] in ('--enhance', '-e'):
+            force_enhance_video = True; i += 1; continue
+        if args[i] in ('--aspect', '-a') and i + 1 < len(args):
+            a = args[i+1].lower()
+            am = {'16:9':'1920x1080','9:16':'1080x1920','1:1':'1024x1024','4:3':'1024x768','3:2':'1200x800','21:9':'2560x1080'}
+            if a in am:
+                ws, hs = am[a].split('x'); video_width, video_height = int(ws)//2, int(hs)//2
+                print(f'  aspect {a} -> {video_width}x{video_height}')
+            else:
+                print(f'  unknown aspect: {a}')
+            i += 2; continue
         if args[i] in ('--dry-run', '--show-prompt'):
             dry_run = True; i += 1; continue
         clean_args.append(args[i]); i += 1
@@ -2309,8 +2359,56 @@ def cmd_gen_video(args):
     else:
         num_frames = int(duration * video_fps)
         num_frames = ((num_frames - 1) // 8) * 8 + 1  # 对齐到 8n+1 格式
+    
+    # --from-file: 读取多个 prompt 批量生成
+    if from_file:
+        fp = Path(from_file)
+        if not fp.exists():
+            print(f'  file not found: {from_file}')
+            return
+        all_prompts = [l.strip() for l in fp.read_text(encoding='utf-8', errors='ignore').splitlines() if l.strip()]
+        if not all_prompts:
+            print(f'  no prompts in file')
+            return
+        attach = Path('/var/minis/attachments')
+        attach.mkdir(exist_ok=True)
+        print(f'  reading {len(all_prompts)} prompts from {fp.name}')
+        slug_base = fp.stem[:40]
+        results = []
+        for idx, pr in enumerate(all_prompts):
+            label = f'{slug_base}-{idx+1}'
+            out_path = attach / f'{label}.mp4'
+            print(f'  [{idx+1}/{len(all_prompts)}] {label}...')
+            if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in pr):
+                print(f'    enhancing...')
+                enhanced = llm_enhance_prompt(pr)
+                if enhanced: pr = enhanced
+            if dry_run:
+                print(f'    prompt: {pr[:60]}...')
+                results.append(out_path)
+                continue
+            path, err = gen_video(pr, out_path, num_frames=num_frames, frame_rate=video_fps, width=video_width, height=video_height, model=video_model)
+            if path:
+                results.append(path)
+                print(f'    OK ({path.stat().st_size//1024}KB)')
+            else:
+                print(f'    FAIL: {err[:60]}')
+        if results:
+            print()
+            for path in results:
+                print(f'  ![vid]({minis_url(path)})')
+        print(f'done: {len(results)}/{len(all_prompts)}')
+        return
+    
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
+    
+    # 增强处理 (非 from-file 路径)
+    if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in prompt):
+        print(f'  enhancing prompt...')
+        enhanced = llm_enhance_prompt(prompt)
+        if enhanced: prompt = enhanced
+    
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-video'
     results = []
     for n in range(count):
