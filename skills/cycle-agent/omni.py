@@ -1016,108 +1016,6 @@ def parse_film_brief(root):
                 result['core'] = val
     return result if result else None
 
-def generate_storyboard(brief):
-    platform = brief.get('platform', '未知平台')
-    duration = brief.get('duration', '未知时长')
-    audience = brief.get('audience', '通用受众')
-    mood = brief.get('mood', '通用情绪')
-    core = brief.get('core', '')
-    lines = []
-    lines.append('# 分镜表')
-    lines.append('')
-    lines.append(f'> 由 Omni-Agent 根据 brief 自动生成的初稿。请人工调整镜头节奏、画面和声音设计。')
-    lines.append('')
-    lines.append('## 项目信息')
-    lines.append(f'- 平台: {platform}')
-    lines.append(f'- 时长: {duration}')
-    lines.append(f'- 受众: {audience}')
-    lines.append(f'- 情绪: {mood}')
-    if core:
-        lines.append(f'- 核心一句话: {core}')
-    lines.append('')
-    lines.append('## 分镜')
-    lines.append('')
-    lines.append('| 镜号 | 时长 | 景别 | 画面 | 动作 | 镜头运动 | 台词/旁白 | 声音 | 备注 |')
-    lines.append('|---|---:|---|---|---|---|---|---|---|')
-    lines.append('| 1 | 3s | 特写 | 主角面部/关键道具 | 眼神聚焦 | 缓慢推近 | 无 | 环境音淡入 | 钩子：制造悬念/冲突 |')
-    lines.append('| 2 | 5s | 中景 | 主角动作/场景全貌 | 动作展开 | 平移 | 旁白引入主题 | 音乐起 | 建立情境 |')
-    lines.append('| 3 | 5s | 中近景 | 关键动作/产品/事件 | 动作推进 | 跟拍 | 旁白说明 | 音乐推进 | 核心内容 |')
-    lines.append('| 4 | 5s | 特写 | 细节/表情/产品细节 | 细节展示 | 推近 | 旁白强调 | 音效 | 放大亮点 |')
-    lines.append('| 5 | 7s | 全景 | 高潮/反转/成果 | 动作高潮 | 快速推进/拉远 | 旁白/台词 | 音乐高潮 | 情绪峰值 |')
-    lines.append('| 6 | 5s | 中景 | 收尾/结论/CTA | 动作收束 | 拉远/定格 | 旁白总结/CTA | 音乐收尾 | 记忆点 |')
-    lines.append('| 7 | 3s | 特写 | Logo/标语/结尾画面 | 定格 | 静止 | 品牌语 | 音乐淡出 | 留白 |')
-    lines.append('')
-    lines.append('## 总时长估算')
-    lines.append(f'- 当前分镜合计: 33s（7 镜）')
-    lines.append(f'- 目标时长: {duration}')
-    lines.append('- 建议：按目标时长调整各镜时长，总时长 ±2s 内为可接受。')
-    lines.append('')
-    lines.append('## 注意事项')
-    lines.append('- 每个镜头动作尽量单一，避免复杂调度。')
-    lines.append('- 中文文字不要依赖模型直接生成，建议后期加字幕。')
-    lines.append('- 镜头 1 必须在 3 秒内抓住注意力（钩子）。')
-    return '\n'.join(lines) + '\n'
-
-def generate_prompts(brief):
-    platform = brief.get('platform', '未知平台')
-    mood = brief.get('mood', '通用情绪')
-    audience = brief.get('audience', '通用受众')
-    core = brief.get('core', '')
-    lines = []
-    lines.append('# 镜头生成 Prompts')
-    lines.append('')
-    lines.append(f'> 用于视频/生图模型的 prompt 初稿。请根据实际风格微调。')
-    lines.append('')
-    lines.append('## 通用风格')
-    lines.append(f'- 平台: {platform}')
-    lines.append(f'- 受众: {audience}')
-    lines.append(f'- 情绪: {mood}')
-    if core:
-        lines.append(f'- 核心: {core}')
-    lines.append('')
-    lines.append('## 镜头 Prompt')
-    lines.append('')
-    lines.append('### 镜 1 — 钩子')
-    lines.append('```text')
-    lines.append('close-up shot, intense expression, dramatic lighting, cinematic composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 2 — 情境建立')
-    lines.append('```text')
-    lines.append('medium shot, natural environment, soft lighting, cinematic composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 3 — 核心内容')
-    lines.append('```text')
-    lines.append('medium close-up, focused action, warm lighting, cinematic composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 4 — 细节放大')
-    lines.append('```text')
-    lines.append('extreme close-up, fine details, macro lens, dramatic lighting, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 5 — 高潮')
-    lines.append('```text')
-    lines.append('wide shot, dynamic movement, dramatic lighting, epic composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 6 — 收尾')
-    lines.append('```text')
-    lines.append('medium shot, calm atmosphere, soft lighting, balanced composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('### 镜 7 — 品牌结尾')
-    lines.append('```text')
-    lines.append('clean logo animation, minimalist design, professional lighting, balanced composition, high detail, 4k, no watermark, no distorted text')
-    lines.append('```')
-    lines.append('')
-    lines.append('## 提示')
-    lines.append('- 中文文字不要直接交给视频模型生成。')
-    lines.append('- prompt 以英文为主，模型对英文理解更稳定。')
-    lines.append('- 镜头时长和动作要与 storyboard.md 一致。')
-    return '\n'.join(lines) + '\n'
-
 def write_film_outputs(project_root, brief):
     platform = brief.get('platform', ''); duration = brief.get('duration', '')
     audience = brief.get('audience', ''); mood = brief.get('mood', ''); core = brief.get('core', '')
@@ -1206,50 +1104,6 @@ def parse_creative_brief(root):
             elif key == '禁忌':
                 result['avoid'] = val
     return result if result else None
-
-def generate_creative_prompts(brief):
-    usage = brief.get('usage', '通用用途')
-    audience = brief.get('audience', '通用受众')
-    size = brief.get('size', '未指定尺寸')
-    style = brief.get('style', '通用风格')
-    copy_text = brief.get('copy', '')
-    avoid = brief.get('avoid', '')
-    lines = []
-    lines.append('# 生图 Prompts')
-    lines.append('')
-    lines.append(f'> 由 Omni-Agent 根据 brief 自动生成的 3 个方向初稿。请根据实际风格微调。')
-    lines.append('')
-    lines.append('## 项目信息')
-    lines.append(f'- 用途: {usage}')
-    lines.append(f'- 受众: {audience}')
-    lines.append(f'- 尺寸: {size}')
-    lines.append(f'- 风格: {style}')
-    if copy_text:
-        lines.append(f'- 文案: {copy_text}')
-    if avoid:
-        lines.append(f'- 禁忌: {avoid}')
-    lines.append('')
-    lines.append('## 方向 A — 保守可用')
-    lines.append('```text')
-    lines.append(f'{usage}, {style}, clean and professional, balanced composition, {size}, high quality, no watermark, no distorted text' + (f', text: "{copy_text}"' if copy_text else ''))
-    lines.append('```')
-    lines.append('')
-    lines.append('## 方向 B — 差异化强')
-    lines.append('```text')
-    lines.append(f'{usage}, {style}, bold and distinctive, dynamic composition, {size}, high quality, no watermark, no distorted text' + (f', text: "{copy_text}"' if copy_text else ''))
-    lines.append('```')
-    lines.append('')
-    lines.append('## 方向 C — 大胆实验')
-    lines.append('```text')
-    lines.append(f'{usage}, {style}, experimental and artistic, unconventional composition, {size}, high quality, no watermark, no distorted text' + (f', text: "{copy_text}"' if copy_text else ''))
-    lines.append('```')
-    lines.append('')
-    lines.append('## 提示')
-    lines.append('- 中文文字不要直接交给生图模型生成，建议后期排版。')
-    lines.append('- 每次迭代只改 1-2 个变量：色彩 / 构图 / 风格 / 文字。')
-    if avoid:
-        lines.append(f'- 已记录禁忌: {avoid}')
-    return '\n'.join(lines) + '\n'
 
 def write_creative_outputs(project_root, brief):
     usage = brief.get('usage', ''); audience = brief.get('audience', ''); size = brief.get('size', '16:9')
@@ -2518,31 +2372,6 @@ def llm_enhance_prompt(prompt_text):
         if os.path.exists(f.name): os.unlink(f.name)
     return None
 
-
-def enhance_prompts_file(project):
-    """读取项目 prompts.md，从后往前增强每个 prompt，避免位置偏移。"""
-    prompts_file = project / "prompts.md"
-    if not prompts_file.exists():
-        return False
-    import re
-    text = prompts_file.read_text(encoding="utf-8", errors="ignore")
-    # 从后往前替换，避免位置偏移
-    blocks = [(m.start(1), m.end(1), m.group(1).strip()) for m in re.finditer('```text\n(.*?)```', text, re.DOTALL)]
-    if not blocks:
-        return False
-    count = 0
-    for start, end, original in reversed(blocks):
-        if not original or len(original) < 10:
-            continue
-        print(f"  enhance prompt ({len(original)} chars)...")
-        enhanced = llm_enhance_prompt(original)
-        if enhanced:
-            text = text[:start] + enhanced + text[end:]
-            count += 1
-    if count:
-        prompts_file.write_text(text, encoding="utf-8")
-        print(f"  enhanced {count} prompts")
-    return count > 0
 
 def health_summary():
     r = sh('python3 healthcheck.py')
