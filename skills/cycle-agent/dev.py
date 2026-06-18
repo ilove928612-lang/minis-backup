@@ -412,7 +412,7 @@ def cmd_hook():
             name = args_list[2] if len(args_list) > 2 else 'custom-rule'
             path = rules_dir / f'{name}.local.md'
             if not path.exists():
-                path.write_text(f'# {name}\\n\\n> 自定义规则描述\\n\\n## Action: warn\\n\\n- `pattern`\\n', encoding='utf-8')
+                path.write_text(f'# {name}\n\n> 自定义规则描述\n\n## Action: warn\n\n- `pattern`\n', encoding='utf-8')
                 print(f'  ✅ 规则已创建: {path}')
             else:
                 print(f'  ⚠️  规则已存在: {path}')
@@ -436,7 +436,7 @@ def cmd_hook():
         rules_dir = CYCLE / 'hooks' / 'rules'
         rules_dir.mkdir(parents=True, exist_ok=True)
         path = rules_dir / f'{name}.local.md'
-        template = f'# {name}\\n\\n> 自定义规则描述\\n\\n## Action: warn\\n\\n- `pattern1`\\n- `pattern2`\\n'
+        template = f'# {name}\n\n> 自定义规则描述\n\n## Action: warn\n\n- `pattern1`\n- `pattern2`\n'
         path.write_text(template, encoding='utf-8')
         print(f'  ✅ 规则已创建: {path}')
         return

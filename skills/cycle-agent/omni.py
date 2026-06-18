@@ -3,28 +3,28 @@
 Omni-Agent CLI — 统一入口
 
 用法:
-  python3 omni.py status
-  python3 omni.py scan
-  python3 omni.py search <关键词>
-  python3 omni.py route <用户需求>
-  python3 omni.py phase <1-8>
-  python3 omni.py dashboard
-  python3 omni.py run <用户需求>
-  python3 omni.py inspect <目录> [--type python|web|generic]
-  python3 omni.py domains [需求]
-  python3 omni.py template <能力域或需求>
-  python3 omni.py scaffold <domain|需求> <项目名>
-  python3 omni.py exec <项目目录>
-  python3 omni.py projects [--json|--stats]
-  python3 omni.py generate <项目目录> [shot|A|B|C|all]
-  python3 omni.py gen-image <prompt>
-  python3 omni.py gen-video <prompt>
-  python3 omni.py exsearch <关键词>
-  python3 omni.py cu <指令>
-  python3 omni.py mcp [--port 8080 | call <工具> | list]
-  python3 omni.py tool <工具> [参数]
-  python3 omni.py dev <命令> [参数]
-  python3 omni.py shell
+  omni status
+  omni scan
+  omni search <关键词>
+  omni route <用户需求>
+  omni phase <1-8>
+  omni dashboard
+  omni run <用户需求>
+  omni inspect <目录> [--type python|web|generic]
+  omni domains [需求]
+  omni template <能力域或需求>
+  omni scaffold <domain|需求> <项目名>
+  omni exec <项目目录>
+  omni projects [--json|--stats]
+  omni generate <项目目录> [shot|A|B|C|all]
+  omni gen-image <prompt>
+  omni gen-video <prompt>
+  omni exsearch <关键词>
+  omni cu <指令>
+  omni mcp [--port 8080 | call <工具> | list]
+  omni tool <工具> [参数]
+  omni dev <命令> [参数]
+  omni shell
 """
 
 import html
