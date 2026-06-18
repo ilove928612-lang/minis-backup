@@ -1354,8 +1354,6 @@ def cmd_exec(args):
         print('  exec /var/minis/workspace/omni-projects/销售数据分析')
         print('  在项目目录内: exec .')
         return
-        print('用法: omni.py exec <项目目录>')
-        return
     root = safe_project_path(args[0])
     domain_id = detect_scaffold_domain(root)
     domain = next((d for d in load_domains() if d['id'] == domain_id), {'name': domain_id, 'id': domain_id})

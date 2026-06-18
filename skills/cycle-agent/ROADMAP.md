@@ -14,7 +14,7 @@
 - `omni.py` 统一 CLI：status / scan / search / route / phase / dashboard
 - 动态 dashboard 生成到 `/var/minis/knowledge/dashboard.html`
 
-## v0.3 — 阶段执行器（下一步）
+## v0.3 — 阶段执行器 ✅ 已完成
 
 ### 目标
 让 `omni.py run "用户需求"` 自动：
