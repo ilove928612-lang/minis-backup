@@ -6,6 +6,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   python3 dev.py <命令> [参数]
 
 命令:
+  hook <子命令>    Hook 系统 (status/install/rules)
   format         代码格式化 (ruff)
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
@@ -345,6 +346,62 @@ def cmd_precommit():
     print(f'  pre-commit hook installed: {hp}')
     print('  runs: ruff + secret scan before each commit')
 
+def cmd_hook():
+    """Hook 系统管理 (status/install/create/rules)"""
+    args_list = sys.argv[sys.argv.index('hook') + 1:] if 'hook' in sys.argv else []
+    sub_cmd = args_list[0] if args_list else 'status'
+    hook_py = CYCLE / 'hooks' / 'hooks.py'
+    
+    if sub_cmd in ('status', 'info'):
+        r = subprocess.run([sys.executable, str(hook_py), 'status'], capture_output=True, text=True, timeout=10)
+        print(r.stdout)
+        return
+    
+    if sub_cmd == 'install':
+        target = args_list[1] if len(args_list) > 1 else 'precommit'
+        r = subprocess.run([sys.executable, str(hook_py), 'install', target], capture_output=True, text=True, timeout=10)
+        print(r.stdout or r.stderr[:200])
+        return
+    
+    if sub_cmd == 'rules':
+        rules_dir = CYCLE / 'hooks' / 'rules'
+        rules = sorted(rules_dir.glob('*.md')) if rules_dir.exists() else []
+        if args_list[1:] and args_list[1] == 'create':
+            name = args_list[2] if len(args_list) > 2 else 'custom-rule'
+            path = rules_dir / f'{name}.local.md'
+            if not path.exists():
+                path.write_text(f'# {name}\\n\\n> 自定义规则描述\\n\\n## Action: warn\\n\\n- `pattern`\\n', encoding='utf-8')
+                print(f'  ✅ 规则已创建: {path}')
+            else:
+                print(f'  ⚠️  规则已存在: {path}')
+            return
+        if rules:
+            print(f'  📋 Hook 规则 ({len(rules)} 个):')
+            for r in rules:
+                content = r.read_text(encoding='utf-8', errors='ignore')
+                desc = ''
+                for line in content.splitlines():
+                    if line.startswith('# ') and r.name != line[2:].strip():
+                        desc = line[2:].strip()[:60]
+                        break
+                print(f'    {r.stem:30s} {desc}')
+        else:
+            print('  📋 暂无规则文件')
+        return
+    
+    if sub_cmd == 'create':
+        name = args_list[1] if len(args_list) > 1 else 'custom-rule'
+        rules_dir = CYCLE / 'hooks' / 'rules'
+        rules_dir.mkdir(parents=True, exist_ok=True)
+        path = rules_dir / f'{name}.local.md'
+        template = f'# {name}\\n\\n> 自定义规则描述\\n\\n## Action: warn\\n\\n- `pattern1`\\n- `pattern2`\\n'
+        path.write_text(template, encoding='utf-8')
+        print(f'  ✅ 规则已创建: {path}')
+        return
+    
+    print(f'  Hook 子命令: status / install / rules / create <name>')
+
+
 def cmd_format():
     """代码格式化 (ruff)"""
     if not _tool_ok('ruff'):
@@ -604,6 +661,7 @@ def main():
         'safety': cmd_safety,
         'changelog': cmd_changelog,
         'version': cmd_version,
+        'hook': cmd_hook,
         'commit': cmd_commit,
         'review': cmd_review,
         'precommit': cmd_precommit,
