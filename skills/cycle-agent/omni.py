@@ -1669,32 +1669,66 @@ def cmd_generate(args):
         else:
             domain_id = 'creative'
     prompts = extract_prompts(project)
-    # 如果 prompts.md 不存在，从 brief.md 自动生成
+    # 如果 prompts.md 不存在，从 brief.md 一次 LLM 调用直接生成高质量 prompt
     if not prompts and domain_id == 'creative':
         brief = parse_creative_brief(project)
         if brief:
-            prompts = [
-                f"product design, {brief.get('style','clean')}, {brief.get('usage','modern')}, balanced composition, {brief.get('size','16:9')}, professional, high quality, clean, no watermark",
-                f"visual design, {brief.get('style','bold')}, {brief.get('usage','')}, dynamic composition, {brief.get('size','16:9')}, high contrast, striking, professional, no watermark",
-                f"creative artwork, {brief.get('style','experimental')}, {brief.get('usage','')}, artistic composition, {brief.get('size','16:9')}, unique style, high quality, no watermark",
-            ]
-            print('📝 从 brief.md 自动生成了 3 个方向 prompt。\n  ✨ 正在用 LLM 增强 prompt...')
-            prompts = [llm_enhance_prompt(p) or p for p in prompts]
+            usage = brief.get('usage', '通用')
+            audience = brief.get('audience', '')
+            size = brief.get('size', '16:9')
+            style = brief.get('style', '')
+            copy_text = brief.get('copy', '')
+            brief_summary = f"用途:{usage}, 受众:{audience}, 尺寸:{size}, 风格:{style}"
+            if copy_text: brief_summary += f", 文案:{copy_text}"
+            llm_prompt = f"""Generate 3 English image generation prompts (direction A: safe/professional, B: bold/distinctive, C: experimental/artistic) based on this brief: {brief_summary}. Output format:
+```text
+A: [detailed prompt]
+B: [detailed prompt]
+C: [detailed prompt]
+```
+Each prompt should be 50-100 words, include visual style, composition, lighting, colors, mood, and quality markers (4k, high detail, no watermark)."""
+            print(f'📝 从 brief.md 用 LLM 生成 3 个方向 prompt...')
+            result = llm_enhance_prompt(llm_prompt)
+            if result:
+                import re
+                blocks = re.findall(r'[ABC]:\s*(.*?)(?=\n[ABC]:|\Z)', result, re.DOTALL)
+                if len(blocks) >= 3:
+                    prompts = [b.strip() for b in blocks[:3]]
+                else:
+                    prompts = [result]
+            if not prompts or len(prompts) < 3:
+                prompts = [f"{style or 'modern'} design, {usage}, {size}, professional quality, clean composition, high detail, 4k, no watermark"] * 3
+            print(f'  ✅ 已生成 {len(prompts)} 个 prompt')
     if not prompts and domain_id == 'film':
         brief = parse_film_brief(project)
         if brief:
-            core = brief.get('core', 'dramatic scene')
-            prompts = [
-                f"cinematic close-up, {core}, dramatic lighting, intense atmosphere, shallow depth of field, film grain, 4k",
-                f"wide establishing shot, {core}, cinematic composition, natural lighting, detailed environment, film aesthetic, 4k",
-                f"medium tracking shot, {core}, dynamic motion blur, cinematic framing, warm tones, film look, 4k",
-                f"overhead shot, {core}, abstract composition, dramatic shadows, cinematic lighting, high detail, 4k",
-                f"hero shot, {core}, epic angle, dramatic lighting, cinematic color grading, high contrast, 4k",
-                f"closing shot, {core}, emotional atmosphere, soft lighting, cinematic composition, fade mood, 4k",
-                f"logo title card, {core}, clean minimal, cinematic title design, dramatic background, professional, 4k",
-            ]
-            print('📝 从 brief.md 自动生成了 7 镜 prompt。\n  ✨ 正在用 LLM 增强 prompt...')
-            prompts = [llm_enhance_prompt(p) or p for p in prompts]
+            core = brief.get('core', '')
+            mood = brief.get('mood', '')
+            platform = brief.get('platform', '')
+            brief_summary = f"平台:{platform}, 情绪:{mood}, 核心:{core}"
+            llm_prompt = f"""Generate 7 cinematic video shot prompts based on this brief: {brief_summary}. Output format:
+```text
+shot-1: [close-up hook, 3s prompt]
+shot-2: [establishing shot prompt]
+shot-3: [medium tracking prompt]
+shot-4: [overhead/abstract prompt]
+shot-5: [hero/climax prompt]
+shot-6: [closing/emotional prompt]
+shot-7: [logo/title prompt]
+```
+Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k. Match the brief's mood and core concept."""
+            print(f'📝 从 brief.md 用 LLM 生成 7 镜 prompt...')
+            result = llm_enhance_prompt(llm_prompt)
+            if result:
+                import re
+                blocks = re.findall(r'shot-\d+:\s*(.*?)(?=\nshot-\d+:|\Z)', result, re.DOTALL)
+                if len(blocks) >= 7:
+                    prompts = [b.strip() for b in blocks[:7]]
+                elif len(blocks) >= 3:
+                    prompts = [b.strip() for b in blocks]
+            if not prompts:
+                prompts = [f"cinematic {mood or 'dramatic'} shot, {core or 'scene'}, cinematic lighting, 4k"] * 7
+            print(f'  ✅ 已生成 {len(prompts)} 个镜头 prompt')
     if not prompts:
         print('未提取到 prompt，请先填写 brief.md 后重试。')
         return
