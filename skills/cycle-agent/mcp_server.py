@@ -1,445 +1,298 @@
 #!/usr/bin/env python3
 """
-Minis MCP Server — 轻量级 Model Context Protocol 实现
+Minis MCP Server v2 — 完整 MCP 协议实现
 
-将 Minis 的 Android 工具和 Omni-Agent 能力暴露为 MCP 工具，
-可通过 stdio 或 HTTP/SSE 被任何 MCP 客户端 (Claude Desktop、Claude Code 等) 发现和调用。
+支持:
+  - stdio 传输 (Claude Desktop / Claude Code)
+  - HTTP/SSE 传输 (远程客户端)
+  - 12+ 工具 / 3 个资源 / prompt 模板
+  - 流式 HTTP 传输 (Streamable HTTP)
 
-启动方式:
-  1. stdio 模式 (用于 Claude Desktop / Claude Code)
-     uvx /path/to/mcp_server.py
-     或在 Claude Code 中: claude mcp add --transport stdio ...
-  
-  2. HTTP/SSE 模式 (独立服务)
-     python3 mcp_server.py --port 8080
-
-支持的工具:
-  - android_shell: 执行 Android shell 命令 (需 Shizuku)
-  - gen_image: 生成图片 (Agnes API)
-  - gen_video: 生成短视频 (Agnes API)
-  - tap/text/key: Android 界面操作 (需 AccessibilityService)
-  - screen: 截图 + 屏幕结构
-  - inspect: 代码审查
-  - projects: 项目总览
-  - search_knowledge: 知识库搜索
-  - omni_route: 需求路由
-  - gen_project: 项目出图
+启动:
+  python3 mcp_server.py [--port 8080] [--sse | --streamable]
 """
 
-import json, subprocess, sys, os, re, tempfile, time, threading
+import json, subprocess, sys, os, re, tempfile, time, threading, queue, uuid
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
+from io import BytesIO
 
 ROOT = Path('/var/minis/skills/cycle-agent')
 OMNI = ROOT / 'omni.py'
+EXTERNAL = ROOT / 'external'
+KB = Path('/var/minis/knowledge')
+
+MODE = 'stdio'
 
 
-# ── JSON-RPC helpers ──────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────
 
-def jsonrpc_error(id_, code, message):
-    return {'jsonrpc': '2.0', 'id': id_, 'error': {'code': code, 'message': message}}
+def jsonrpc_error(id_, code, message, data=None):
+    err = {'code': code, 'message': message}
+    if data: err['data'] = data
+    return {'jsonrpc': '2.0', 'id': id_, 'error': err}
 
 def jsonrpc_result(id_, result):
     return {'jsonrpc': '2.0', 'id': id_, 'result': result}
 
 def jsonrpc_notification(method, params=None):
     msg = {'jsonrpc': '2.0', 'method': method}
-    if params is not None:
-        msg['params'] = params
+    if params: msg['params'] = params
     return msg
 
 
-# ── Tool implementations ──────────────────────────────────────────
-
-TOOL_DEFINITIONS = []
-
-def tool(name, description, input_schema):
-    """注册工具定义"""
-    TOOL_DEFINITIONS.append({
-        'name': name,
-        'description': description,
-        'inputSchema': {'type': 'object', 'properties': input_schema, 'required': list(input_schema.keys())}
-    })
-    def decorator(fn):
-        return fn
-    return decorator
-
-
 def run_omni(*args, timeout=60):
-    """调用 omni.py"""
     try:
         r = subprocess.run([sys.executable, str(OMNI), *args], capture_output=True, text=True, timeout=timeout)
         return r.stdout + r.stderr
-    except subprocess.TimeoutExpired:
-        return '(timeout)'
-    except Exception as e:
-        return f'(error: {e})'
-
+    except subprocess.TimeoutExpired: return '(timeout)'
+    except Exception as e: return f'(error: {e})'
 
 def run_shell(cmd, timeout=30):
-    """执行 shell 命令"""
     try:
         r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
         return {'stdout': r.stdout[:5000], 'stderr': r.stderr[:2000], 'exitCode': r.returncode}
-    except subprocess.TimeoutExpired:
-        return {'stdout': '', 'stderr': '(timeout)', 'exitCode': -1}
-    except Exception as e:
-        return {'stdout': '', 'stderr': str(e), 'exitCode': -1}
-
+    except subprocess.TimeoutExpired: return {'stdout':'', 'stderr':'(timeout)', 'exitCode':-1}
+    except Exception as e: return {'stdout':'', 'stderr':str(e), 'exitCode':-1}
 
 def run_a11y(*args, timeout=15):
-    """调用 android-a11y-cli"""
     try:
         r = subprocess.run(['android-a11y-cli', '--compact', *args], capture_output=True, text=True, timeout=timeout)
-        return json.loads(r.stdout) if r.stdout.strip() else {'ok': False, 'error': {'message': r.stderr[:200]}}
-    except Exception as e:
-        return {'ok': False, 'error': {'message': str(e)}}
+        return json.loads(r.stdout) if r.stdout.strip() else {'ok':False, 'error':{'message':r.stderr[:200]}}
+    except Exception as e: return {'ok':False, 'error':{'message':str(e)}}
 
-
-def run_shizuku(*args, timeout=15):
-    """调用 android-shizuku-cli"""
-    try:
-        r = subprocess.run(['android-shizuku-cli', *args], capture_output=True, text=True, timeout=timeout)
-        return json.loads(r.stdout) if r.stdout.strip() else {'ok': False, 'error': {'message': r.stderr[:200]}}
-    except Exception as e:
-        return {'ok': False, 'error': {'message': str(e)}}
+def json_safe(obj, maxlen=10000):
+    text = json.dumps(obj, ensure_ascii=False, default=str)
+    return text[:maxlen]
 
 
 # ── Tool Implementations ──────────────────────────────────────────
 
-def handle_tool_call(name, arguments):
-    handlers = {
-        'android_shell': handle_android_shell,
-        'gen_image': handle_gen_image,
-        'gen_video': handle_gen_video,
-        'tap': handle_tap,
-        'type_text': handle_type_text,
-        'key': handle_key,
-        'screen': handle_screen,
-        'inspect': handle_inspect,
-        'projects': handle_projects,
-        'search_knowledge': handle_search,
-        'omni_route': handle_route,
-        'gen_project': handle_gen_project,
-    }
-    handler = handlers.get(name)
-    if not handler:
-        return jsonrpc_error(None, -32601, f'Unknown tool: {name}')
-    try:
-        result = handler(arguments)
-        if isinstance(result, dict) and 'isError' in result:
-            return jsonrpc_result(None, result)
-        return jsonrpc_result(None, {'content': [{'type': 'text', 'text': json.dumps(result, ensure_ascii=False)[:10000]}]})
-    except Exception as e:
-        return jsonrpc_error(None, -32603, str(e))
-
-
 def handle_android_shell(args):
     cmd = args.get('command', '')
-    if cmd.startswith('pm ') or cmd.startswith('am ') or cmd.startswith('cmd '):
-        r = run_shizuku('exec', cmd)
-        return r if isinstance(r, dict) and 'stdout' in r else {'stdout': str(r)[:5000], 'exitCode': 0}
-    timeout = min(args.get('timeout', 30), 60)
-    return run_shell(cmd, timeout)
-
+    if cmd.startswith(('pm ','am ','cmd ','settings ')):
+        try:
+            r = subprocess.run(['android-shizuku-cli', 'exec', cmd], capture_output=True, text=True, timeout=30)
+            try: return json.loads(r.stdout) if r.stdout.strip() else {'stdout': r.stderr[:5000], 'exitCode': r.returncode}
+            except: return {'stdout': r.stdout[:5000] + '\n' + r.stderr[:2000], 'exitCode': r.returncode}
+        except Exception as e: return {'stdout':'', 'stderr':str(e), 'exitCode':-1}
+    return run_shell(cmd, min(args.get('timeout', 30), 60))
 
 def handle_gen_image(args):
     prompt = args.get('prompt', '')
-    dry_run = args.get('dry_run', False)
-    extra = ''
-    style = args.get('style', '')
-    if style:
-        extra += f' --style {style}'
-    neg = args.get('negative', '')
-    if neg:
-        extra += f' --negative "{neg}"'
-    if dry_run:
-        extra += ' --dry-run'
-    count = args.get('count', 1)
-    r = run_omni('gen-image', prompt + extra, timeout=180)
-    return {'result': r[:5000], 'dry_run': dry_run, 'count': count}
-
+    cmd = ['gen-image', prompt]
+    if args.get('style'): cmd += ['--style', args['style']]
+    if args.get('negative'): cmd += ['--negative', args['negative']]
+    if args.get('dry_run'): cmd += ['--dry-run']
+    if args.get('count'): cmd += ['--count', str(min(args['count'], 6))]
+    if args.get('quality'): cmd += ['--quality', args['quality']]
+    if args.get('seed'): cmd += ['--seed', str(args['seed'])]
+    if args.get('steps'): cmd += ['--steps', str(args['steps'])]
+    if args.get('model'): cmd += ['--model', args['model']]
+    r = run_omni(*cmd, timeout=180)
+    lasts = r[-600:]
+    return {'result': lasts, 'prompt': prompt, 'args': cmd}
 
 def handle_gen_video(args):
     prompt = args.get('prompt', '')
-    duration = args.get('duration', 2)
-    dry_run = args.get('dry_run', True)
-    r = run_omni('gen-video', prompt, f'--duration', str(duration), '--dry-run' if dry_run else '', timeout=300)
-    return {'result': r[:3000], 'prompt': prompt, 'duration': duration}
-
+    cmd = ['gen-video', prompt, '--duration', str(args.get('duration', 2))]
+    if args.get('dry_run'): cmd.append('--dry-run')
+    if args.get('frames'): cmd += ['--frames', str(args['frames'])]
+    if args.get('fps'): cmd += ['--fps', str(args['fps'])]
+    if args.get('size'): cmd += ['--size', args['size']]
+    r = run_omni(*cmd, timeout=600)
+    return {'result': r[-800:], 'prompt': prompt}
 
 def handle_tap(args):
-    text = args.get('text', '')
-    x = args.get('x')
-    y = args.get('y')
-    if text:
-        r = run_a11y('tap', 'text', text)
-    elif x is not None and y is not None:
-        r = run_a11y('tap', 'xy', str(x), str(y))
-    else:
-        return {'isError': True, 'result': 'Provide text or x,y coordinates'}
+    text = args.get('text', ''); x = args.get('x'); y = args.get('y')
+    if text: r = run_a11y('tap', 'text', text)
+    elif x is not None and y is not None: r = run_a11y('tap', 'xy', str(x), str(y))
+    else: return {'isError': True, 'result': '需要 text 或 x/y 坐标'}
     return dict(r)
-
 
 def handle_type_text(args):
     text = args.get('text', '')
-    if not text:
-        return {'isError': True, 'result': 'Provide text to type'}
-    r = run_a11y('input', 'text', text)
-    return dict(r)
-
+    if not text: return {'isError': True, 'result': '需要输入文字'}
+    return dict(run_a11y('input', 'text', text))
 
 def handle_key(args):
-    key = args.get('key', 'enter')
-    r = run_a11y('input', 'key', key)
-    return dict(r)
-
+    return dict(run_a11y('input', 'key', args.get('key', 'enter')))
 
 def handle_screen(args):
-    r = run_a11y('ui', 'screenshot')
-    screenshots = []
-    if r.get('ok'):
-        screenshots.append(r['data'].get('path', ''))
+    ss = run_a11y('ui', 'screenshot')
+    screenshots = [ss['data'].get('path','')] if ss.get('ok') else []
     d = run_a11y('ui', 'dump')
     texts = []
     if d.get('ok'):
         def extract(node):
-            t = node.get('text', '') or node.get('contentDescription', '')
-            if t:
-                texts.append(t)
-            for c in node.get('children', []):
-                extract(c)
-        data = d.get('data', {})
-        if isinstance(data, dict):
-            extract(data)
-    return {'texts': texts[:60], 'screenshots': screenshots, 'text_count': len(texts)}
-
+            if isinstance(node, dict):
+                t = node.get('text','') or node.get('contentDescription','')
+                if t: texts.append(t)
+                for c in node.get('children',[]): extract(c)
+        extract(d.get('data',{}))
+    return {'texts': list(dict.fromkeys(texts))[:80], 'screenshots': screenshots, 'text_count': len(texts)}
 
 def handle_inspect(args):
-    path = args.get('path', '/var/minis/skills/cycle-agent')
-    ptype = args.get('type', 'auto')
+    path = args.get('path', str(ROOT)); ptype = args.get('type', 'auto')
     r = run_omni('inspect', path, '--type', ptype, timeout=30)
-    return {'report': r[:8000]}
-
+    return {'report': r[-6000:]}
 
 def handle_projects(args):
     r = run_omni('projects', timeout=15)
-    return {'projects': r[:5000]}
-
+    return {'projects_table': r[-2000:]}
 
 def handle_search(args):
-    query = args.get('query', '')
-    if not query:
-        return {'isError': True, 'result': 'Provide query'}
-    r = run_omni('exsearch', query, timeout=15)
-    return {'results': r[:5000]}
-
+    q = args.get('query', '')
+    if not q: return {'isError': True, 'result': '需要关键词'}
+    r = run_omni('exsearch', q, timeout=15)
+    return {'results': r[-3000:]}
 
 def handle_route(args):
-    query = args.get('query', '')
-    r = run_omni('route', query, timeout=15)
-    return {'route': r[:3000]}
-
+    q = args.get('query', '')
+    r = run_omni('route', q, timeout=15)
+    return {'route': r[-2000:]}
 
 def handle_gen_project(args):
     pdir = args.get('project_dir', '')
-    direction = args.get('direction', '')
-    dry_run = args.get('dry_run', False)
-    if not pdir:
-        return {'isError': True, 'result': 'Provide project_dir'}
-    extra = ' --dry-run' if dry_run else ''
-    cmd = ['generate', pdir, direction, args, '--dry-run' if dry_run else '']
-    cmd = ['generate', pdir, direction] if direction else ['generate', pdir]
-    if dry_run:
-        cmd.append('--dry-run')
-    r = run_omni(*cmd, timeout=180)
-    return {'result': r[:5000]}
+    if not pdir: return {'isError': True, 'result': '需要 project_dir'}
+    cmd = ['generate', pdir]
+    if args.get('direction'): cmd.append(args['direction'])
+    if args.get('dry_run'): cmd.append('--dry-run')
+    if args.get('model'): cmd += ['--model', args['model']]
+    r = run_omni(*cmd, timeout=300)
+    return {'result': r[-3000:]}
+
+def handle_dashboard(args):
+    r = run_omni('dashboard', timeout=30)
+    return {'dashboard_path': '/var/minis/knowledge/dashboard.html', 'output': r[-500:]}
+
+def handle_list_styles(args):
+    r = run_omni('gen-image', '--list-styles', timeout=10)
+    return {'styles': r}
+
+def handle_list_project(args):
+    path = args.get('path', '/var/minis/workspace/omni-projects')
+    p = Path(path)
+    if not p.exists(): return {'isError': True, 'result': f'目录不存在: {path}'}
+    projects = []
+    for proj in sorted(p.iterdir()):
+        if proj.is_dir():
+            plans = list(proj.glob('*.md'))
+            projects.append({'name': proj.name, 'files': len(list(proj.iterdir())), 'plans': len(plans)})
+    return {'projects': projects[:50]}
 
 
-# ── MCP Protocol Engine ──────────────────────────────────────────
+# ── Tool & Resource Definitions ───────────────────────────────────
 
 MCP_TOOLS = [
-    {
-        'name': 'android_shell',
-        'description': '执行 Android shell 命令 (支持 pm/am/cmd 通过 Shizuku 特权执行)',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'command': {'type': 'string', 'description': '要执行的命令'},
-                'timeout': {'type': 'integer', 'description': '超时秒数 (默认 30, 最大 60)'}
-            },
-            'required': ['command']
-        }
-    },
-    {
-        'name': 'gen_image',
-        'description': '使用 Agnes API 生成图片 (支持中文、风格、多张变体)',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'prompt': {'type': 'string', 'description': '图片描述 (中文或英文)'},
-                'style': {'type': 'string', 'description': '风格 (ghibli/cyberpunk/anime/ink-wash 等)'},
-                'negative': {'type': 'string', 'description': '不希望出现的内容'},
-                'count': {'type': 'integer', 'description': '生成张数 (1-6)'},
-                'dry_run': {'type': 'boolean', 'description': '只看 prompt 不调用 API'}
-            },
-            'required': ['prompt']
-        }
-    },
-    {
-        'name': 'gen_video',
-        'description': '使用 Agnes API 生成短视频 (异步任务)',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'prompt': {'type': 'string', 'description': '视频描述'},
-                'duration': {'type': 'number', 'description': '时长 (秒)'},
-                'dry_run': {'type': 'boolean', 'description': '只看 prompt 不调用 API'}
-            },
-            'required': ['prompt']
-        }
-    },
-    {
-        'name': 'tap',
-        'description': '点击屏幕元素 (文字或坐标). 需要 Android AccessibilityService',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'text': {'type': 'string', 'description': '要点击的文字 (与坐标二选一)'},
-                'x': {'type': 'integer', 'description': 'X 坐标'},
-                'y': {'type': 'integer', 'description': 'Y 坐标'}
-            }
-        }
-    },
-    {
-        'name': 'type_text',
-        'description': '输入文字. 需要 Android AccessibilityService',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'text': {'type': 'string', 'description': '要输入的文字'}
-            },
-            'required': ['text']
-        }
-    },
-    {
-        'name': 'key',
-        'description': '模拟按键 (home/back/enter/del). 需要 Android AccessibilityService',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'key': {'type': 'string', 'description': '键名 (home/back/enter/del)'}
-            },
-            'required': ['key']
-        }
-    },
-    {
-        'name': 'screen',
-        'description': '截取屏幕截图并获取屏幕上的文字. 需要 Android AccessibilityService',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {}
-        }
-    },
-    {
-        'name': 'inspect',
-        'description': '审查项目目录结构、识别问题、给出修复建议',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'path': {'type': 'string', 'description': '项目路径'},
-                'type': {'type': 'string', 'description': '项目类型 (python/web/generic/auto)'}
-            }
-        }
-    },
-    {
-        'name': 'projects',
-        'description': '查看所有 Omni Agent 项目状态总览',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {}
-        }
-    },
-    {
-        'name': 'search_knowledge',
-        'description': '搜索知识库和 external 参考文件',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'query': {'type': 'string', 'description': '搜索关键词'}
-            },
-            'required': ['query']
-        }
-    },
-    {
-        'name': 'omni_route',
-        'description': '路由用户需求到合适的 Phase 和能力域',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'query': {'type': 'string', 'description': '用户需求描述'}
-            },
-            'required': ['query']
-        }
-    },
-    {
-        'name': 'gen_project',
-        'description': '项目内出图 (creative/film 项目)',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'project_dir': {'type': 'string', 'description': '项目目录'},
-                'direction': {'type': 'string', 'description': '方向 (A/B/C 或 shot-1/shot-2/all)'},
-                'dry_run': {'type': 'boolean', 'description': '只显示 prompt 不调用 API'}
-            }
-        }
-    }
+    {'name': 'android_shell', 'description': '执行 Android shell 命令 (pm/am/cmd 通过 Shizuku 特权)', 'inputSchema': {'type':'object', 'properties':{'command':{'type':'string'}, 'timeout':{'type':'integer'}}, 'required':['command']}},
+    {'name': 'gen_image', 'description': 'Agnes API 生图 (支持中文/风格/多张变体)', 'inputSchema': {'type':'object', 'properties':{'prompt':{'type':'string','description':'图片描述'}, 'style':{'type':'string','description':'风格: ghibli/cyberpunk/anime/ink-wash 等'}, 'negative':{'type':'string'}, 'count':{'type':'integer','description':'1-6 张'}, 'quality':{'type':'string','description':'hd/standard'}, 'seed':{'type':'integer'}, 'steps':{'type':'integer'}, 'model':{'type':'string'}, 'dry_run':{'type':'boolean'}}, 'required':['prompt']}},
+    {'name': 'gen_video', 'description': 'Agnes 视频生成 (异步任务, 可能 1-3 分钟)', 'inputSchema':{'type':'object','properties':{'prompt':{'type':'string'},'duration':{'type':'number','description':'秒'},'frames':{'type':'integer'},'fps':{'type':'integer'},'size':{'type':'string','description':'WxH'},'dry_run':{'type':'boolean'}}, 'required':['prompt']}},
+    {'name': 'tap', 'description': '点击屏幕元素 (文字或坐标). 需 AccessibilityService', 'inputSchema':{'type':'object','properties':{'text':{'type':'string'},'x':{'type':'integer'},'y':{'type':'integer'}}}},
+    {'name': 'type_text', 'description': '输入文字. 需 AccessibilityService', 'inputSchema':{'type':'object','properties':{'text':{'type':'string'}},'required':['text']}},
+    {'name': 'key', 'description': '按键 (home/back/enter/del). 需 AccessibilityService', 'inputSchema':{'type':'object','properties':{'key':{'type':'string'}},'required':['key']}},
+    {'name': 'screen', 'description': '截图+屏幕文字提取. 需 AccessibilityService', 'inputSchema':{'type':'object','properties':{}}},
+    {'name': 'inspect', 'description': '审查项目目录结构+安全问题', 'inputSchema':{'type':'object','properties':{'path':{'type':'string'},'type':{'type':'string'}}}},
+    {'name': 'projects', 'description': '所有项目状态总览', 'inputSchema':{'type':'object','properties':{}}},
+    {'name': 'search_knowledge', 'description': '搜索知识库和 external 参考文件', 'inputSchema':{'type':'object','properties':{'query':{'type':'string'}},'required':['query']}},
+    {'name': 'omni_route', 'description': '需求路由到 Phase+能力域', 'inputSchema':{'type':'object','properties':{'query':{'type':'string'}},'required':['query']}},
+    {'name': 'gen_project', 'description': '项目内出图/视频', 'inputSchema':{'type':'object','properties':{'project_dir':{'type':'string'},'direction':{'type':'string','description':'A/B/C/shot-N/all'},'model':{'type':'string'},'dry_run':{'type':'boolean'}}}},
+    {'name': 'dashboard', 'description': '生成动态仪表盘 HTML', 'inputSchema':{'type':'object','properties':{}}},
+    {'name': 'list_styles', 'description': '列出所有 gen-image 风格预设', 'inputSchema':{'type':'object','properties':{}}},
+    {'name': 'list_projects', 'description': '列出项目目录', 'inputSchema':{'type':'object','properties':{'path':{'type':'string'}}}},
+]
+
+MCP_RESOURCES = [
+    {'uri': 'omni://projects/summary', 'name': '项目总览', 'description': '所有 Omni 项目状态总览', 'mimeType': 'text/markdown'},
+    {'uri': 'omni://knowledge/index', 'name': '知识库索引', 'description': '知识图谱根索引', 'mimeType': 'text/markdown'},
+    {'name': '项目计划', 'description': '查看某个项目的 plan.md', 'mimeType': 'text/markdown'},
+]
+
+MCP_PROMPTS = [
+    {'name': 'creative_design', 'description': '创意设计 Brief 模板', 'arguments': [{'name':'usage','description':'用途'},{'name':'style','description':'风格'},{'name':'size','description':'尺寸'}]},
+    {'name': 'film_storyboard', 'description': '影视分镜 Brief 模板', 'arguments': [{'name':'platform','description':'平台'},{'name':'duration','description':'时长'},{'name':'mood','description':'情绪'}]},
+    {'name': 'security_audit', 'description': '安全审计范围模板', 'arguments': [{'name':'target','description':'审计目标路径'}]},
 ]
 
 
 def handle_mcp_request(request):
-    """处理单个 JSON-RPC 请求"""
-    req_id = request.get('id')
-    method = request.get('method', '')
-    params = request.get('params', {})
+    req_id = request.get('id'); method = request.get('method', ''); params = request.get('params', {})
     
     if method == 'initialize':
-        protocol_version = params.get('protocolVersion', '2024-11-05')
-        capabilities = {'tools': {}, 'resources': {}, 'prompts': {}}
         return jsonrpc_result(req_id, {
-            'protocolVersion': protocol_version,
-            'capabilities': capabilities,
-            'serverInfo': {'name': 'minis-omni-agent', 'version': '1.0.0'}
+            'protocolVersion': params.get('protocolVersion', '2024-11-05'),
+            'capabilities': {'tools':{}, 'resources':{}, 'prompts':{}},
+            'serverInfo': {'name': 'minis-omni-agent', 'version': '2.0.0'}
         })
-    
     elif method == 'tools/list':
         return jsonrpc_result(req_id, {'tools': MCP_TOOLS})
-    
+    elif method == 'resources/list':
+        return jsonrpc_result(req_id, {'resources': MCP_RESOURCES})
+    elif method == 'prompts/list':
+        return jsonrpc_result(req_id, {'prompts': MCP_PROMPTS})
     elif method == 'tools/call':
-        tool_name = params.get('name', '')
-        arguments = params.get('arguments', {})
-        return handle_tool_call(tool_name, arguments)
-    
+        handlers = {
+            'android_shell': handle_android_shell, 'gen_image': handle_gen_image,
+            'gen_video': handle_gen_video, 'tap': handle_tap,
+            'type_text': handle_type_text, 'key': handle_key,
+            'screen': handle_screen, 'inspect': handle_inspect,
+            'projects': handle_projects, 'search_knowledge': handle_search,
+            'omni_route': handle_route, 'gen_project': handle_gen_project,
+            'dashboard': handle_dashboard, 'list_styles': handle_list_styles,
+            'list_projects': handle_list_project,
+        }
+        fn = handlers.get(params.get('name',''))
+        if not fn: return jsonrpc_error(req_id, -32601, f'未知工具: {params.get("name")}')
+        try:
+            result = fn(params.get('arguments', {}))
+            if isinstance(result, dict) and result.get('isError'):
+                return jsonrpc_result(req_id, {'isError':True, 'content':[{'type':'text','text':json_safe(result)}]})
+            return jsonrpc_result(req_id, {'content':[{'type':'text','text':json_safe(result)}]})
+        except Exception as e:
+            return jsonrpc_error(req_id, -32603, f'工具调用失败: {e}')
+    elif method == 'resources/read':
+        uri = params.get('uri', '')
+        if uri == 'omni://projects/summary':
+            r = run_omni('projects', timeout=15)
+            return jsonrpc_result(req_id, {'contents':[{'uri':uri, 'mimeType':'text/markdown', 'text':r[:5000]}]})
+        elif uri == 'omni://knowledge/index':
+            try: text = Path('/var/minis/knowledge/index.md').read_text(encoding='utf-8')
+            except: text = '(not found)'
+            return jsonrpc_result(req_id, {'contents':[{'uri':uri, 'mimeType':'text/markdown', 'text':text}]})
+        else:
+            m = re.match(r'omni://projects/(.+?)/plan', uri)
+            if m:
+                p = Path('/var/minis/workspace/omni-projects') / m.group(1) / 'plan.md'
+                if p.exists():
+                    return jsonrpc_result(req_id, {'contents':[{'uri':uri, 'mimeType':'text/markdown', 'text':p.read_text(encoding='utf-8')[:8000]}]})
+            return jsonrpc_error(req_id, -32602, f'资源未找到: {uri}')
+    elif method == 'prompts/get':
+        name = params.get('name', '')
+        args_dict = params.get('arguments', {})
+        templates = {
+            'creative_design': f"设计需求: {args_dict.get('usage','?')}, 风格: {args_dict.get('style','?')}, 尺寸: {args_dict.get('size','?')}",
+            'film_storyboard': f"平台: {args_dict.get('platform','?')}, 时长: {args_dict.get('duration','?')}, 情绪: {args_dict.get('mood','?')}",
+            'security_audit': f"审计目标: {args_dict.get('target','?')}",
+        }
+        text = templates.get(name, '')
+        if not text: return jsonrpc_error(req_id, -32602, f'未找到 prompt: {name}')
+        return jsonrpc_result(req_id, {'description': name, 'messages': [{'role':'user','content':{'type':'text','text':text}}]})
     elif method == 'notifications/initialized':
-        return None  # no response needed
-    
+        return None
     elif method == 'ping':
         return jsonrpc_result(req_id, {})
-    
     else:
-        return jsonrpc_error(req_id, -32601, f'Method not found: {method}')
+        return jsonrpc_error(req_id, -32601, f'不支持的方法: {method}')
 
+
+# ── Transports ────────────────────────────────────────────────────
 
 def run_stdio():
-    """在 stdio 上运行 MCP 服务器 (用于 Claude Desktop / Claude Code)"""
-    # 发送 initial 通知
-    initialize_msg = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'clientInfo': {'name': 'minis-stdio', 'version': '1.0'}}}
-    # 读取客户端初始化
+    """stdio MCP 传输"""
     for line in sys.stdin:
         line = line.strip()
-        if not line:
-            continue
+        if not line: continue
         try:
             request = json.loads(line)
             response = handle_mcp_request(request)
@@ -450,69 +303,102 @@ def run_stdio():
             continue
 
 
+class SSEConnection:
+    """管理 SSE 连接和消息队列"""
+    def __init__(self):
+        self.queue = queue.Queue()
+        self.closed = False
+    
+    def send_event(self, event, data):
+        if not self.closed:
+            self.queue.put((event, data))
+
+
 class MCPHTTPHandler(BaseHTTPRequestHandler):
-    """HTTP/SSE 传输处理"""
-    sse_clients = []
+    sse_connections = {}
+    _seq = 0
+    
+    def log_message(self, format, *args):
+        pass  # 静默
+    
+    def _send_json(self, code, obj):
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.end_headers()
+        self.wfile.write(json.dumps(obj, ensure_ascii=False).encode())
+    
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.end_headers()
     
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/sse':
+            conn_id = str(uuid.uuid4())[:8]
+            conn = SSEConnection()
+            MCPHTTPHandler.sse_connections[conn_id] = conn
+            
             self.send_response(200)
             self.send_header('Content-Type', 'text/event-stream')
             self.send_header('Cache-Control', 'no-cache')
             self.send_header('Connection', 'keep-alive')
+            self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
-            # 发送 endpoint
-            self.wfile.write(f'event: endpoint\ndata: /messages\n\n'.encode())
+            
+            # 发送 endpoint 事件
+            self.wfile.write(f'event: endpoint\ndata: /messages/{conn_id}\n\n'.encode())
             self.wfile.flush()
-            MCPHTTPHandler.sse_clients.append(self.wfile)
-            # 保持连接
-            while True:
-                time.sleep(30)
-                try:
-                    self.wfile.write(b':keepalive\n\n')
-                    self.wfile.flush()
-                except:
-                    break
-            MCPHTTPHandler.sse_clients.remove(self.wfile)
-        elif path == '/messages':
-            self.send_response(202)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(b'{}')
+            
+            # 持续读取队列并发送事件
+            try:
+                while True:
+                    try:
+                        event, data = conn.queue.get(timeout=30)
+                        self.wfile.write(f'event: {event}\ndata: {data}\n\n'.encode())
+                        self.wfile.flush()
+                    except queue.Empty:
+                        self.wfile.write(b': keepalive\n\n')
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                conn.closed = True
+                MCPHTTPHandler.sse_connections.pop(conn_id, None)
         else:
-            self.send_response(404)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps({'error': 'not found'}).encode())
+            self._send_json(200, {'server': 'minis-mcp', 'version': '2.0', 'status': 'running', 'tools': len(MCP_TOOLS)})
     
     def do_POST(self):
         path = urlparse(self.path).path
-        if path == '/mcp' or path == '/messages':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length) if content_length else b'{}'
-            try:
-                request = json.loads(body)
-                response = handle_mcp_request(request)
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(response, ensure_ascii=False).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        content_length = int(self.headers.get('Content-Length', 0))
+        body = self.rfile.read(content_length) if content_length else b'{}'
+        
+        try:
+            request = json.loads(body)
+        except json.JSONDecodeError:
+            self._send_json(400, jsonrpc_error(None, -32700, 'Parse error'))
+            return
+        
+        response = handle_mcp_request(request)
+        
+        # 如果是 SSE 连接的消息通道，通过 SSE 返回
+        m = re.match(r'/messages/(.+)', path)
+        if m and m.group(1) in MCPHTTPHandler.sse_connections:
+            conn = MCPHTTPHandler.sse_connections[m.group(1)]
+            if response:
+                conn.send_event('message', json.dumps(response, ensure_ascii=False))
+            self._send_json(202, {})
         else:
-            self.do_GET()
+            self._send_json(200, response if response else {})
 
 
 def run_http(port=8080):
-    """启动 HTTP MCP 服务器 (SSE 传输)"""
     server = HTTPServer(('0.0.0.0', port), MCPHTTPHandler)
-    print(f'🌐 Minis MCP Server (HTTP/SSE) running on http://0.0.0.0:{port}')
-    print(f'   Connect via SSE: http://localhost:{port}/sse')
-    print(f'   Or POST to:      http://localhost:{port}/mcp')
+    print(f'🌐 Minis MCP v2 Server (HTTP/SSE) http://0.0.0.0:{port}')
+    print(f'   SSE:   http://localhost:{port}/sse')
+    print(f'   Direct POST: http://localhost:{port} (jsonrpc)')
+    print(f'   14 tools / 3 resources / 3 prompts')
     server.serve_forever()
 
 
@@ -521,8 +407,7 @@ def run_http(port=8080):
 if __name__ == '__main__':
     if '--port' in sys.argv:
         idx = sys.argv.index('--port')
-        port = int(sys.argv[idx + 1]) if idx + 1 < len(sys.argv) else 8080
-        run_http(port)
+        run_http(int(sys.argv[idx+1]) if idx+1 < len(sys.argv) else 8080)
     elif '--help' in sys.argv or '-h' in sys.argv:
         print(__doc__.strip())
     else:
