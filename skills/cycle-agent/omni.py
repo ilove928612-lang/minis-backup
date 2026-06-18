@@ -2636,7 +2636,7 @@ def main():
         (['状态','体检','健康','系统','有没有问题'], 'status', lambda q: []),
         (['项目','总览','进展','完成度','统计','怎么样','完成'], 'projects', lambda q: ['--stats']),
         (['搜索','查一下','找一下','资料','信息','搜一下'], 'search', lambda q: [q.replace('搜一下','').replace('搜索','').replace('查一下','').replace('找','').strip()] if not any(x in q for x in ['debug','bug','安全','漏洞','设计']) else None),
-        (['设计','海报','logo','banner','图片','出图','画一张','画'], 'gen-image', lambda q: [q.replace('画一张','').replace('画','').replace('设计','').strip()] if not any(x in q for x in ['--','style','count','size']) else None),
+        (['设计','海报','logo','banner','图片','出图','画一张','画'], 'gen-image', lambda q: [t for t in re.sub(r'^(画一张|画|设计)\s*', '', q).strip().split() if t]),
         (['视频','短视频','影片','短片'], 'gen-video', lambda q: []),
         (['模板','能力域','domain','能力'], 'domains', lambda q: []),
         (['审查','代码','inspect','审计','安全','漏洞'], 'inspect', lambda q: ['/var/minis/skills/cycle-agent']),
