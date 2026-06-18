@@ -269,7 +269,10 @@ def handle_code_project(args):
         d=_json.loads(r.stdout);tx=d.get('text','')
         fs={};cur=None;lines=[];ib=False
         for l in tx.splitlines():
-            if l.startswith('```') and not ib:ib=True;cur=l[3:].strip();lines=[]
+            if l.startswith('```') and not ib:
+                ib=True;cur=l[3:].strip();lines=[]
+                if cur and '.' not in cur and cur in ('python','javascript','typescript','html','css','go','rust','java','bash','shell','sql'):
+                    cur = 'main.' + {'python':'py','javascript':'js','typescript':'ts','html':'html','css':'css','go':'go','rust':'rs','java':'java','bash':'sh','shell':'sh','sql':'sql'}.get(cur,cur)
             elif l.startswith('```') and ib:
                 ib=False
                 if cur and lines:fs[cur]='\n'.join(lines)
