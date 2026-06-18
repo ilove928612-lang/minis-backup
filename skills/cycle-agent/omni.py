@@ -1806,6 +1806,7 @@ def cmd_gen_image(args):
         print('  --from-file <路径>  从文件读取 prompt (一行一条)')
         print('  --compare <风格列表> 多风格对比 (逗号分隔, 如 ghibli,cyberpunk,anime)')
         print('  --image <路径>      参考图片路径 (图生图/变体)')
+        print('  --describe <路径>   描述图片并生成优化 prompt (无需 API)')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
         print('  gen-image "一只柯基"')
@@ -1839,6 +1840,7 @@ def cmd_gen_image(args):
     select_idx = None
     image_path = None
     image_strength = 0.8
+    describe_path = None
     compare_styles = None
     no_enhance = False
     force_enhance = False
@@ -1887,6 +1889,8 @@ def cmd_gen_image(args):
             from_file = args[i+1]; i += 2; continue
         if args[i] in ('--image', '-i') and i + 1 < len(args):
             image_path = args[i+1]; i += 2; continue
+        if args[i] in ('--describe', '-d') and i + 1 < len(args):
+            describe_path = args[i+1]; i += 2; continue
         if args[i] in ('--compare',) and i + 1 < len(args):
             compare_styles = [s.strip() for s in args[i+1].split(',') if s.strip()]
             i += 2; continue
@@ -1915,6 +1919,47 @@ def cmd_gen_image(args):
     prompt = ' '.join(clean_args)
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
+    if describe_path:
+        dp = Path(describe_path)
+        if not dp.exists():
+            print(f'  file not found: {describe_path}')
+            return
+        from PIL import Image as PILImage
+        img = PILImage.open(dp)
+        w, h = img.size
+        fmt = img.format or 'PNG'
+        kb = dp.stat().st_size // 1024
+        # Extract dominant colors
+        try:
+            small = img.resize((50, 50)).convert('RGB')
+            pixels = list(small.getdata())
+            buckets = {}
+            for r, g, b in pixels:
+                key = (r // 64, g // 64, b // 64)
+                buckets[key] = buckets.get(key, 0) + 1
+            top = sorted(buckets.items(), key=lambda x: -x[1])[:5]
+            colors = [f'#{r * 64 + 32:02x}{g * 64 + 32:02x}{b * 64 + 32:02x}' for (r, g, b), _ in top]
+        except:
+            colors = ['unknown']
+        # Build prompt for LLM
+        file_desc = f'File: {dp.name} ({kb}KB, {fmt}, {w}x{h})\nDominant colors: {', '.join(colors)}'
+        llm_prompt = f'Describe this image in detail and generate an optimized English prompt for AI image generation. Image info:\n{file_desc}\n\nOutput: first a brief description of what the image likely contains, then an optimized prompt starting with "Prompt:". Include style, composition, lighting, colors, mood, quality markers.'
+        print(f'  reading {dp.name} ({kb}KB, {fmt}, {w}x{h})')
+        print(f'  asking LLM to describe and generate prompt...')
+        result = llm_enhance_prompt(llm_prompt)
+        if result:
+            # Extract prompt if present
+            if 'Prompt:' in result:
+                prompt = result.split('Prompt:', 1)[1].strip()
+                print(f'  extracted prompt ({len(prompt)} chars)')
+            print(f'\n  === LLM Analysis ===')
+            print(result[:500])
+            if '...' in result[:500]:
+                print('...')
+        else:
+            print(f'  LLM description failed')
+        if not prompt.strip():
+            return
     if image_path:
         ip = Path(image_path)
         if ip.exists():
