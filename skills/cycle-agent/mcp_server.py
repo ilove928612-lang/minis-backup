@@ -186,6 +186,128 @@ def handle_list_project(args):
 # ── Tool & Resource Definitions ───────────────────────────────────
 
 
+
+
+def handle_design_tool(args):
+    """Pillow 设计工具: 文字/滤镜/缩放/渐变"""
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter as IF
+    a=args.get('action','')
+    if a not in ('text_overlay','filter','resize','gradient'):
+        return {'isError':True,'result':'action 可选: text_overlay/filter/resize/gradient'}
+    out=Path('/var/minis/attachments'); out.mkdir(exist_ok=True); slug=str(int(time.time()))
+    if a=='text_overlay':
+        w=args.get('width',1200);h=args.get('height',630)
+        img=Image.new('RGB',(w,h),args.get('bg','#1a1a2e'));dr=ImageDraw.Draw(img)
+        try:f=ImageFont.truetype('/system/fonts/DroidSansFallback.ttf',args.get('font_size',48))
+        except:f=ImageFont.load_default()
+        t=args.get('text','Hello');bb=dr.textbbox((0,0),t,font=f)
+        dr.text(((w-(bb[2]-bb[0]))//2,(h-(bb[3]-bb[1]))//2),t,font=f,fill=args.get('color','#ffffff'))
+        fp=out/f'design-txt-{slug}.png';img.save(fp)
+        return {'path':str(fp),'size':fp.stat().st_size}
+    elif a=='filter':
+        sp=Path(args.get('source',''))
+        if not sp.exists(): return {'isError':True,'result':'文件不存在'}
+        ft=args.get('filter_type','blur')
+        fm={'blur':IF.BLUR,'contour':IF.CONTOUR,'detail':IF.DETAIL,'sharpen':IF.SHARPEN}
+        if ft not in fm: return {'isError':True,'result':'可用: blur/contour/detail/sharpen'}
+        img=Image.open(sp)
+        if ft=='blur':img=img.filter(IF.BoxBlur(args.get('intensity',3)))
+        else:img=img.filter(fm[ft])
+        fp=out/f'design-flt-{slug}.png';img.save(fp)
+        return {'path':str(fp),'size':fp.stat().st_size,'filter':ft}
+    elif a=='resize':
+        sp=Path(args.get('source',''))
+        if not sp.exists():return{'isError':True,'result':'文件不存在'}
+        img=Image.open(sp);img.thumbnail((args.get('width',800),args.get('height',600)),Image.LANCZOS)
+        fp=out/f'design-rsz-{slug}.png';img.save(fp)
+        return {'path':str(fp),'size':fp.stat().st_size}
+    elif a=='gradient':
+        w=args.get('width',800);h=args.get('height',200)
+        from PIL import ImageColor
+        c1=ImageColor.getrgb(args.get('c1','#ff6b6b'));c2=ImageColor.getrgb(args.get('c2','#4ecdc4'))
+        horiz=args.get('direction','h')=='h';img=Image.new('RGB',(w,h))
+        for x in range(w):
+            for y in range(h):
+                r=x/w if horiz else y/h
+                img.putpixel((x,y),(int(c1[0]*(1-r)+c2[0]*r),int(c1[1]*(1-r)+c2[1]*r),int(c1[2]*(1-r)+c2[2]*r)))
+        fp=out/f'design-grd-{slug}.png';img.save(fp)
+        return {'path':str(fp),'size':fp.stat().st_size}
+
+
+def handle_color_palette(args):
+    """取色或生成配色方案"""
+    a=args.get('action','generate')
+    if a=='extract':
+        sp=Path(args.get('source',''))
+        if not sp.exists():return{'isError':True,'result':'文件不存在'}
+        from PIL import Image
+        img=Image.open(sp).convert('RGB');img=img.resize((100,100))
+        px=list(img.getdata());bk={}
+        for r,g,b in px:k=(r//64,g//64,b//64);bk[k]=bk.get(k,0)+1
+        top=sorted(bk.items(),key=lambda x:-x[1])[:8]
+        colors=[f'#{r*64+32:02x}{g*64+32:02x}{b*64+32:02x}' for (r,g,b),_ in top]
+        return {'colors':colors}
+    else:
+        from PIL import ImageColor
+        try:r,g,b=ImageColor.getrgb(args.get('base_color','#4a90d9'))
+        except:return{'isError':True,'result':'颜色格式错误'}
+        c=f'#{r:02x}{g:02x}{b:02x}'
+        return {'colors':[c,f'#{255-r:02x}{255-g:02x}{255-b:02x}',f'#{(r+128)%256:02x}{(g+128)%256:02x}{(b+128)%256:02x}']}
+
+
+def handle_code_project(args):
+    """从规格生成多文件代码项目"""
+    spec=args.get('spec','');lang=args.get('language','python');name=args.get('name','proj')
+    out=Path('/var/minis/workspace')/name;out.mkdir(parents=True,exist_ok=True)
+    import tempfile,os,json as _json
+    sm=f'You are a {lang} dev. Generate files from this spec. Output each as: ```filename\ncontent```.'
+    pl=_json.dumps({'messages':[{'role':'system','content':sm},{'role':'user','content':spec}]})
+    f=tempfile.NamedTemporaryFile(mode='w',suffix='.json',delete=False);f.write(pl);f.close()
+    try:
+        r=subprocess.run(['minis-model-use','run','--model','deepseek-v4-flash','--input',f.name],capture_output=True,text=True,timeout=120)
+        if r.returncode!=0:return{'isError':True,'result':f'LLM error: {r.stderr[:200]}'}
+        d=_json.loads(r.stdout);tx=d.get('text','')
+        fs={};cur=None;lines=[];ib=False
+        for l in tx.splitlines():
+            if l.startswith('```') and not ib:ib=True;cur=l[3:].strip();lines=[]
+            elif l.startswith('```') and ib:
+                ib=False
+                if cur and lines:fs[cur]='\n'.join(lines)
+                cur=None
+            elif ib:lines.append(l)
+        if not fs:fs[f'main.{lang}']=tx
+        made=[]
+        for fn,c in fs.items():
+            fp=out/fn;fp.parent.mkdir(parents=True,exist_ok=True);fp.write_text(c,encoding='utf-8');made.append(fn)
+        return{'project_path':str(out),'files':made,'count':len(made)}
+    finally:
+        if os.path.exists(f.name):os.unlink(f.name)
+
+
+def handle_three_d_html(args):
+    """生成 Three.js 3D 网页"""
+    name=args.get('name','3d-scene')
+    out=Path('/var/minis/workspace')/f'{name}.html'
+    out.parent.mkdir(parents=True,exist_ok=True)
+    im='three'  # import map key
+    html='<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>3D Scene</title><style>body{margin:0;overflow:hidden;background:#0a0a1a}</style></head><body>'
+    html+='<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>'
+    html+='<script type="module">'
+    html+='import*as THREE from"three";import{OrbitControls}from"three/addons/controls/OrbitControls.js";'
+    html+='const s=new THREE.Scene();s.background=new THREE.Color(0x0a0a1a);'
+    html+='const c=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.1,1000);c.position.set(5,3,8);'
+    html+='const r=new THREE.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);r.shadowMap.enabled=true;'
+    html+='document.body.appendChild(r.domElement);const o=new OrbitControls(c,r.domElement);o.enableDamping=true;'
+    html+='s.add(new THREE.AmbientLight(0x404060));const d=new THREE.DirectionalLight(0xffffff,2);d.position.set(5,10,7);s.add(d);'
+    html+='s.add(new THREE.HemisphereLight(0x445566,0x221133,0.8));'
+    html+='s.add(new THREE.GridHelper(20,20,0x4488ff,0x224488));'
+    html+='const g=new THREE.IcosahedronGeometry(1.5,1);const m=new THREE.MeshStandardMaterial({color:0x4488ff,metalness:0.7,roughness:0.2});'
+    html+='const mesh=new THREE.Mesh(g,m);mesh.position.y=1.5;s.add(mesh);'
+    html+='function a(){requestAnimationFrame(a);mesh.rotation.x+=0.005;mesh.rotation.y+=0.01;o.update();r.render(s,c)}'
+    html+='a();addEventListener("resize",()=>{c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix();r.setSize(innerWidth,innerHeight)});'
+    html+='</script></body></html>'
+    out.write_text(html,encoding='utf-8')
+    return{'path':str(out),'name':name,'size':out.stat().st_size}
 def handle_read_file(args):
     """读取 /var/minis 下的文件。安全限制: 只允许 /var/minis 和 /var/minis/mounts"""
     path = args.get('path', '')
@@ -354,6 +476,10 @@ MCP_TOOLS = [
     {'name':'device_info','description':'Android 设备信息','inputSchema':{'type':'object','properties':{}}},
     {'name':'clipboard','description':'读写系统剪贴板','inputSchema':{'type':'object','properties':{'action':{'type':'string'},'text':{'type':'string'}}}},
     {'name':'gen_batch','description':'批量生图: 多个 prompt 各出一张','inputSchema':{'type':'object','properties':{'prompts':{'type':'array','items':{'type':'string'}}},'required':['prompts']}},
+    {'name':'design_tool','description':'Pillow 设计: 文字叠加/滤镜/缩放/渐变','inputSchema':{'type':'object','properties':{'action':{'type':'string','description':'text_overlay/filter/resize/gradient'},'text':{'type':'string'},'source':{'type':'string'},'width':{'type':'integer'},'height':{'type':'integer'},'bg':{'type':'string'},'filter_type':{'type':'string'}},'required':['action']}},
+    {'name':'color_palette','description':'取色(extract)或配色方案(generate)','inputSchema':{'type':'object','properties':{'action':{'type':'string'},'source':{'type':'string'},'base_color':{'type':'string'}}}},
+    {'name':'code_project','description':'从描述生成多文件代码项目','inputSchema':{'type':'object','properties':{'spec':{'type':'string'},'language':{'type':'string'},'name':{'type':'string'}},'required':['spec']}},
+    {'name':'three_d_html','description':'生成 Three.js 3D 交互网页','inputSchema':{'type':'object','properties':{'name':{'type':'string'}}}},
 ]
 
 MCP_RESOURCES = [
@@ -394,7 +520,7 @@ def handle_mcp_request(request):
             'omni_route': handle_route, 'gen_project': handle_gen_project,
             'dashboard': handle_dashboard, 'list_styles': handle_list_styles,
             'list_projects': handle_list_project,
-            'read_file': handle_read_file, 'ask_model': handle_ask_model, 'enhance_prompt': handle_enhance_prompt,
+            'design_tool': handle_design_tool,'color_palette': handle_color_palette,'code_project': handle_code_project,'three_d_html': handle_three_d_html,'read_file': handle_read_file, 'ask_model': handle_ask_model, 'enhance_prompt': handle_enhance_prompt,
             'run_tests': handle_run_tests, 'scaffold_and_exec': handle_scaffold_and_exec, 'device_info': handle_device_info,
             'clipboard': handle_clipboard, 'gen_batch': handle_gen_batch,
         }
