@@ -20,6 +20,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py gen-image <prompt>
   python3 omni.py gen-video <prompt>
   python3 omni.py exsearch <关键词>
+  python3 omni.py cu <指令>
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -2348,6 +2349,9 @@ def main():
     elif cmd == 'gen-image': cmd_gen_image(args)
     elif cmd in ('gen-video', 'genvideo'): cmd_gen_video(args)
     elif cmd == 'exsearch': cmd_exsearch(args)
+    elif cmd in ('cu', 'computer-use'):
+        r = subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args])
+        sys.exit(r.returncode)
     else:
         print(__doc__)
 
