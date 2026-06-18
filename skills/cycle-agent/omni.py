@@ -22,6 +22,7 @@ Omni-Agent CLI — 统一入口
   python3 omni.py exsearch <关键词>
   python3 omni.py cu <指令>
   python3 omni.py mcp [--port 8080]
+  python3 omni.py tool <工具> [参数]
 """
 import json, re, subprocess, sys, html, os, shlex
 from pathlib import Path
@@ -2628,6 +2629,8 @@ def dispatch(cmd, args):
         subprocess.run([sys.executable, str(ROOT / 'computer_use.py'), *args]); return True
     elif cmd == 'mcp':
         subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args]); return True
+    elif cmd == 'tool':
+        subprocess.run([sys.executable, str(ROOT / 'tool.py'), *args]); return True
     return False
 
 
