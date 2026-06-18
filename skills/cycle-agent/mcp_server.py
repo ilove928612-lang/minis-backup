@@ -12,11 +12,18 @@ Minis MCP Server v2 — 完整 MCP 协议实现
   python3 mcp_server.py [--port 8080] [--sse | --streamable]
 """
 
-import json, subprocess, sys, os, re, tempfile, time, threading, queue, uuid
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
-from io import BytesIO
 
 ROOT = Path('/var/minis/skills/cycle-agent')
 OMNI = ROOT / 'omni.py'
@@ -253,7 +260,8 @@ def handle_list_project(args):
 
 def handle_design_tool(args):
     """Pillow 设计工具: 文字/滤镜/缩放/渐变"""
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter as IF
+    from PIL import Image, ImageDraw, ImageFont
+    from PIL import ImageFilter as IF
 
     a = args.get('action', '')
     if a not in ('text_overlay', 'filter', 'resize', 'gradient'):
@@ -369,7 +377,7 @@ def handle_code_project(args):
     name = args.get('name', 'proj')
     out = Path('/var/minis/workspace') / name
     out.mkdir(parents=True, exist_ok=True)
-    import tempfile, os, json as _json
+    import json as _json
 
     sm = f'You are a {lang} dev. Generate files from this spec. Output each as: ```filename\ncontent```.'
     pl = _json.dumps({'messages': [{'role': 'system', 'content': sm}, {'role': 'user', 'content': spec}]})
@@ -513,7 +521,7 @@ def handle_ask_model(args):
     system = args.get('system', '')
     if not prompt:
         return {'isError': True, 'result': '需要 prompt'}
-    import tempfile, os, json as _json
+    import json as _json
 
     msgs = []
     if system:
@@ -1124,7 +1132,7 @@ def run_http(port=8080):
     print(f'🌐 Minis MCP v2 Server (HTTP/SSE) http://0.0.0.0:{port}')
     print(f'   SSE:   http://localhost:{port}/sse')
     print(f'   Direct POST: http://localhost:{port} (jsonrpc)')
-    print(f'   14 tools / 3 resources / 3 prompts')
+    print('   14 tools / 3 resources / 3 prompts')
     server.serve_forever()
 
 

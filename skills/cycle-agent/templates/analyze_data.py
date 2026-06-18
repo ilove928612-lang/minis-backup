@@ -4,9 +4,9 @@ import csv
 import json
 import re
 from pathlib import Path
-from collections import Counter
 
 import matplotlib
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -122,7 +122,9 @@ def write_outputs(input_path, rows, summary, chart):
         miss = summary['missing'].get(c, 0)
         if c in summary['numeric']:
             n = summary['numeric'][c]
-            report.append(f'- `{c}`: numeric, missing={miss}, min={n["min"]:.4g}, max={n["max"]:.4g}, mean={n["mean"]:.4g}, sum={n["sum"]:.4g}')
+            report.append(
+                f'- `{c}`: numeric, missing={miss}, min={n["min"]:.4g}, max={n["max"]:.4g}, mean={n["mean"]:.4g}, sum={n["sum"]:.4g}'
+            )
         else:
             report.append(f'- `{c}`: text/mixed, missing={miss}')
     report.append('')

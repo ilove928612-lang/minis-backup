@@ -27,9 +27,15 @@ Omni-Agent CLI — 统一入口
   python3 omni.py shell
 """
 
-import json, re, subprocess, sys, html, os, shlex
-from pathlib import Path
+import html
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
 from datetime import datetime
+from pathlib import Path
 
 ROOT = Path('/var/minis/skills/cycle-agent')
 EXT = ROOT / 'external'
@@ -401,7 +407,7 @@ def make_run_plan(text):
     if domain_sections:
         checks = domain_sections['checks']
     lines = []
-    lines.append(f'# Omni Run Plan')
+    lines.append('# Omni Run Plan')
     lines.append('')
     lines.append(f'需求: {text}')
     lines.append(f'阶段: Phase {p} — {name}')
@@ -1218,7 +1224,7 @@ Use real paths from the project. Write as if this is the actual README. Use code
     else:
         lines.append('> LLM 生成失败，使用结构化模板。')
         lines.append('')
-        lines.append(f'## 概述')
+        lines.append('## 概述')
         lines.append(f'- 类型: `{summary["kind"]}`')
         lines.append(f'- 文件数: {summary["file_count"]}')
         lines.append(f'- 路径: `{summary["target"]}`')
@@ -1310,7 +1316,7 @@ def write_film_outputs(project_root, brief):
 
     import re
 
-    lines = [f'# 分镜表\n', f'平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood}\n']
+    lines = ['# 分镜表\n', f'平台:{platform} 时长:{duration} 受众:{audience} 情绪:{mood}\n']
     if result:
         tbl = re.search(r'\| 镜号.*?\|(?:\n\|.*?\|)+', result, re.DOTALL)
         if tbl:
@@ -1470,7 +1476,9 @@ def parse_research_sources(root):
 
 
 def _research_llm_call(prompt_text):
-    import tempfile, os, json as _json
+    import json as _json
+    import os
+    import tempfile
 
     sys_msg = 'You are a professional research analyst. Generate structured analysis. Be factual, cite sources, distinguish evidence from speculation.'
     payload = _json.dumps(
@@ -1509,7 +1517,6 @@ def generate_research_matrix(sources):
     llm_prompt = f'Based on these sources, generate a comparison matrix table. Use this format: | 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n\nSources:\n{source_summary}\n\nFill ALL columns with substantive analysis. One row per unique option.'
     llm_out = _research_llm_call(llm_prompt)
     if llm_out:
-        import re
 
         if '| 选项' in llm_out:
             lines.append(llm_out)
@@ -1613,7 +1620,7 @@ def cmd_exec(args):
     domain_id = detect_scaffold_domain(root)
     domain = next((d for d in load_domains() if d['id'] == domain_id), {'name': domain_id, 'id': domain_id})
     lines = []
-    lines.append(f'## 识别结果')
+    lines.append('## 识别结果')
     lines.append(f'- 能力域: {domain.get("name", domain_id)} ({domain_id})')
     lines.append(f'- plan.md: {"存在" if (root / "plan.md").exists() else "缺失"}')
     lines.append('')
@@ -1681,7 +1688,7 @@ def cmd_exec(args):
                     f'- 受众: {summary["audience"]}',
                     f'- 尺寸: {summary["size"]}',
                     f'- 风格: {summary["style"]}',
-                    f'- prompts.md 已生成（3 个方向）',
+                    '- prompts.md 已生成（3 个方向）',
                     f'- summary: `{summary_path}`',
                     '',
                 ]
@@ -1711,8 +1718,8 @@ def cmd_exec(args):
                     f'- 时长: {summary["duration"]}',
                     f'- 受众: {summary["audience"]}',
                     f'- 情绪: {summary["mood"]}',
-                    f'- storyboard.md 已生成',
-                    f'- prompts.md 已生成',
+                    '- storyboard.md 已生成',
+                    '- prompts.md 已生成',
                     f'- summary: `{summary_path}`',
                     '',
                 ]
@@ -1733,7 +1740,7 @@ def cmd_exec(args):
             if result and '|' in result:
                 sources_md = result.strip()
                 (root / 'sources.md').write_text(sources_md, encoding='utf-8')
-                print(f'  auto-generated sources.md')
+                print('  auto-generated sources.md')
                 sources = parse_research_sources(root)
         if not sources:
             lines += ['## 执行结果', '- 缺少来源数据。创建 sources.md 失败。']
@@ -1745,8 +1752,8 @@ def cmd_exec(args):
                     f'- 来源数: {summary["sources_count"]}',
                     f'- 来源类型: {", ".join(summary["source_types"]) if summary["source_types"] else "未分类"}',
                     f'- 来源名称: {", ".join(summary["source_names"][:5]) if summary["source_names"] else "无"}',
-                    f'- matrix.md 已生成',
-                    f'- report.md 已生成',
+                    '- matrix.md 已生成',
+                    '- report.md 已生成',
                     f'- summary: `{summary_path}`',
                 ]
             except Exception as e:
@@ -1937,19 +1944,19 @@ def cmd_projects(args):
     if use_stats:
         total = len(rows)
         print(f'📊 Omni-Agent 项目统计 ({total} 个项目)')
-        print(f'')
+        print('')
         for label, key in [('plan', 'has_plan'), ('exec', 'has_execution'), ('report', 'has_report')]:
             c = sum(1 for r in rows if r[key])
             print(f'  ✅ {label:7s} {c}/{total} ({c * 100 // total}%)')
         for label, key in [('gen', 'has_generation'), ('chart', 'has_chart'), ('video', 'has_video')]:
             c = sum(1 for r in rows if r.get(key, False))
             print(f'  {"🎨" if label == "gen" else "📈" if label == "chart" else "🎬"} {label:7s} {c}/{total}')
-        print(f'')
+        print('')
         domains = {}
         for r in rows:
             d = r['domain_name']
             domains[d] = domains.get(d, 0) + 1
-        print(f'  能力域分布:')
+        print('  能力域分布:')
         max_c = max(domains.values()) if domains else 1
         for d, c in sorted(domains.items()):
             bar = '█' * c + '░' * (max_c - c)
@@ -2017,7 +2024,9 @@ def gen_image(
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置或未找到'
-    import json, tempfile, time
+    import json
+    import tempfile
+    import time
 
     params = {'model': model, 'prompt': prompt, 'size': size, 'quality': quality}
     if negative_prompt:
@@ -2154,7 +2163,7 @@ B: [detailed prompt]
 C: [detailed prompt]
 ```
 Each prompt should be 50-100 words, include visual style, composition, lighting, colors, mood, and quality markers (4k, high detail, no watermark)."""
-            print(f'📝 从 brief.md 用 LLM 生成 3 个方向 prompt...')
+            print('📝 从 brief.md 用 LLM 生成 3 个方向 prompt...')
             result = llm_enhance_prompt(llm_prompt)
             if result:
                 blocks = re.findall(r'[ABC]:\s*(.*?)(?=\n[ABC]:|\Z)', result, re.DOTALL)
@@ -2185,7 +2194,7 @@ shot-6: [closing/emotional prompt]
 shot-7: [logo/title prompt]
 ```
 Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k. Match the brief's mood and core concept."""
-            print(f'📝 从 brief.md 用 LLM 生成 7 镜 prompt...')
+            print('📝 从 brief.md 用 LLM 生成 7 镜 prompt...')
             result = llm_enhance_prompt(llm_prompt)
             if result:
                 blocks = re.findall(r'shot-\d+:\s*(.*?)(?=\nshot-\d+:|\Z)', result, re.DOTALL)
@@ -2206,7 +2215,7 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
             if domain_id == 'creative'
             else [f'shot-{i + 1}' for i in range(len(prompts))]
         )
-        plines = ['# 生图 Prompts\n', f'> 由 Omni-Agent 生成（含 LLM 增强）。\n']
+        plines = ['# 生图 Prompts\n', '> 由 Omni-Agent 生成（含 LLM 增强）。\n']
         for i, p in enumerate(prompts):
             plines.append(f'\n## {"方向 " + labels[i] if domain_id == "creative" else labels[i]}\n')
             plines.append('```text\n' + p + '\n```\n')
@@ -2240,7 +2249,7 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
         if dry_run:
             prompt_snippet = prompts[i][:80]
             print(f'  prompt: {prompt_snippet}...')
-            print(f'  [--dry-run 跳过]')
+            print('  [--dry-run 跳过]')
             continue
         if is_video:
             path, err = gen_video(prompts[i], out_path, num_frames=17)
@@ -2280,7 +2289,7 @@ Each: 40-80 words, include camera movement, lighting, mood, cinematic style, 4k.
         gen_path.write_text('\n'.join(out_lines) + '\n', encoding='utf-8')
         print(f'\n✅ 结果已写入: {gen_path}')
     else:
-        print(f'\n  [--dry-run 模式，未写入文件]')
+        print('\n  [--dry-run 模式，未写入文件]')
 
 
 def cmd_gen_image(args):
@@ -2512,19 +2521,19 @@ def cmd_gen_image(args):
         file_desc = f'File: {dp.name} ({kb}KB, {fmt}, {w}x{h})\nDominant colors: {", ".join(colors)}'
         llm_prompt = f'Describe this image in detail and generate an optimized English prompt for AI image generation. Image info:\n{file_desc}\n\nOutput: first a brief description of what the image likely contains, then an optimized prompt starting with "Prompt:". Include style, composition, lighting, colors, mood, quality markers.'
         print(f'  reading {dp.name} ({kb}KB, {fmt}, {w}x{h})')
-        print(f'  asking LLM to describe and generate prompt...')
+        print('  asking LLM to describe and generate prompt...')
         result = llm_enhance_prompt(llm_prompt)
         if result:
             # Extract prompt if present
             if 'Prompt:' in result:
                 prompt = result.split('Prompt:', 1)[1].strip()
                 print(f'  extracted prompt ({len(prompt)} chars)')
-            print(f'\n  === LLM Analysis ===')
+            print('\n  === LLM Analysis ===')
             print(result[:500])
             if '...' in result[:500]:
                 print('...')
         else:
-            print(f'  LLM description failed')
+            print('  LLM description failed')
         if not prompt.strip():
             return
     if image_path:
@@ -2551,7 +2560,8 @@ def cmd_gen_image(args):
         if not sp.exists():
             print(f'  file not found: {src}')
             return
-        from PIL import Image, ImageFilter as IF, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw, ImageFont
+        from PIL import ImageFilter as IF
 
         img = Image.open(sp)
         action = clean_args[proc_idx + 2] if proc_idx + 2 < len(clean_args) else 'resize'
@@ -2610,7 +2620,7 @@ def cmd_gen_image(args):
             return
         file_prompts = [l.strip() for l in fp.read_text(encoding='utf-8', errors='ignore').splitlines() if l.strip()]
         if not file_prompts:
-            print(f'  no prompts in file')
+            print('  no prompts in file')
             return
         style_desc = None
         if style_name:
@@ -2696,7 +2706,7 @@ def cmd_gen_image(args):
             print(f'  ✨ 扩写 ({len(enhanced)}字): {enhanced[:80]}...')
             prompt = enhanced
         elif has_chinese:
-            print(f'  ⚠️ 扩写失败，使用原始 prompt 出图。')
+            print('  ⚠️ 扩写失败，使用原始 prompt 出图。')
     # --style 注入风格关键词
     STYLE_MAP = {
         'ghibli': 'Studio Ghibli style, whimsical, soft pastel colors, magical atmosphere',
@@ -2791,7 +2801,7 @@ def cmd_gen_image(args):
             print(f'\n对比完成: {len(results)}/{len(compare_styles)} 张')
         return
     if dry_run:
-        print(f'  [--dry-run 模式，跳过 API 调用]')
+        print('  [--dry-run 模式，跳过 API 调用]')
         return
     for n in range(count):
         suffix = f'-v{n + 1}' if count > 1 else ''
@@ -2834,7 +2844,9 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
     api_key = _load_agnes_key()
     if not api_key:
         return None, 'ANGES_API_KEY 未设置'
-    import json, tempfile, time
+    import json
+    import tempfile
+    import time
 
     params = {
         'model': model,
@@ -2919,7 +2931,7 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
                     video_url = dd.get('url', '')
             if not status or status == 'unknown':
                 continue
-            print(f'  poll {attempt + 1}: {status}' + (f' -> url ok' if video_url else ''))
+            print(f'  poll {attempt + 1}: {status}' + (' -> url ok' if video_url else ''))
             if status == 'succeeded' and video_url:
                 break
             if status in ('failed', 'error'):
@@ -3003,7 +3015,7 @@ def cmd_exsearch(args):
             if summary:
                 print(f'          {summary}')
             print()
-        print(f'提示: omni.py search "<关键词>" 双路搜索知识库+external')
+        print('提示: omni.py search "<关键词>" 双路搜索知识库+external')
         return
 
     # Search with keywords
@@ -3018,7 +3030,7 @@ def cmd_exsearch(args):
 
     if not scored:
         print(f'未找到匹配 "{query}" 的文件。')
-        print(f'提示: 用 exsearch (不加参数) 浏览全部，或减小关键词范围。')
+        print('提示: 用 exsearch (不加参数) 浏览全部，或减小关键词范围。')
         return
 
     print(f'📚 external 搜索结果: {len(scored)} 个匹配 "{query}"')
@@ -3167,7 +3179,7 @@ def cmd_gen_video(args):
             return
         all_prompts = [l.strip() for l in fp.read_text(encoding='utf-8', errors='ignore').splitlines() if l.strip()]
         if not all_prompts:
-            print(f'  no prompts in file')
+            print('  no prompts in file')
             return
         attach = Path('/var/minis/attachments')
         attach.mkdir(exist_ok=True)
@@ -3179,7 +3191,7 @@ def cmd_gen_video(args):
             out_path = attach / f'{label}.mp4'
             print(f'  [{idx + 1}/{len(all_prompts)}] {label}...')
             if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in pr):
-                print(f'    enhancing...')
+                print('    enhancing...')
                 enhanced = llm_enhance_prompt(pr)
                 if enhanced:
                     pr = enhanced
@@ -3218,7 +3230,7 @@ def cmd_gen_video(args):
 
     # 增强处理 (非 from-file 路径)
     if force_enhance_video and any('\u4e00' <= c <= '\u9fff' for c in prompt):
-        print(f'  enhancing prompt...')
+        print('  enhancing prompt...')
         enhanced = llm_enhance_prompt(prompt)
         if enhanced:
             prompt = enhanced
@@ -3232,7 +3244,7 @@ def cmd_gen_video(args):
         print(f'🎬 生成 {out_path.name}...' + (f' ({n + 1}/{count})' if count > 1 else ''))
         if dry_run:
             print(f'  最终 prompt ({len(prompt)}字): {prompt[:80]}...')
-            print(f'  [--dry-run 模式，跳过 API 调用]')
+            print('  [--dry-run 模式，跳过 API 调用]')
             return
         path, err = gen_video(
             prompt,
@@ -3263,7 +3275,10 @@ def cmd_gen_video(args):
 
 def llm_enhance_prompt(prompt_text):
     """调用 deepseek-v4-flash 扩写/增强 prompt。成功返回增强文本，否则返回 None。"""
-    import tempfile, os, subprocess as _sp, json as _json
+    import json as _json
+    import os
+    import subprocess as _sp
+    import tempfile
 
     sys_msg = 'You are a professional image prompt engineer. Enhance the input into a detailed English prompt for AI image generation, including style, lighting, mood, composition, colors, atmosphere. Reply ONLY with the enhanced prompt, no quotes, no markdown, no explanation.'
     payload = _json.dumps(
@@ -3433,7 +3448,9 @@ def dispatch(cmd, args):
 
 def llm_route(query):
     """用 LLM 判断用户意图，返回 (command, args_list) 或 None"""
-    import tempfile, os, json as _json
+    import json as _json
+    import os
+    import tempfile
 
     sys_msg = """You are a CLI router for Omni-Agent. Map the user's request to the BEST matching command and arguments.
 Available commands:

@@ -27,9 +27,9 @@ Omni-Agent 工具链 — Android 系统工具的统一 CLI 封装
   python3 tool.py calendar list --start 2026-06-18
 """
 
-import json, subprocess, sys, re
-from pathlib import Path
-from datetime import datetime
+import json
+import subprocess
+import sys
 
 
 def run(cmd, timeout=15):
@@ -52,10 +52,10 @@ def cmd_device():
     d = run(['android-device', 'all'], 10)
     if d.get('ok'):
         dd = d.get('data', d)
-        print(f"设备: {dd.get('device',{}).get('manufacturer','?')} {dd.get('device',{}).get('model','?')}")
-        print(f"系统: Android {dd.get('device',{}).get('android_version','?')}")
-        print(f"电池: {dd.get('battery',{}).get('level','?')}% ({dd.get('battery',{}).get('status','?')})")
-        print(f"存储: 已用 {dd.get('storage',{}).get('used','?')} / 总计 {dd.get('storage',{}).get('total','?')}")
+        print(f'设备: {dd.get("device", {}).get("manufacturer", "?")} {dd.get("device", {}).get("model", "?")}')
+        print(f'系统: Android {dd.get("device", {}).get("android_version", "?")}')
+        print(f'电池: {dd.get("battery", {}).get("level", "?")}% ({dd.get("battery", {}).get("status", "?")})')
+        print(f'存储: 已用 {dd.get("storage", {}).get("used", "?")} / 总计 {dd.get("storage", {}).get("total", "?")}')
     else:
         # fallback to shizuku
         r = subprocess.run(['android-shizuku-cli', 'device', 'info'], capture_output=True, text=True, timeout=10)
@@ -69,11 +69,11 @@ def cmd_location():
         lat = data.get('latitude', '?')
         lon = data.get('longitude', '?')
         addr = data.get('address', '')
-        print(f"位置: {lat}, {lon}")
+        print(f'位置: {lat}, {lon}')
         if addr:
-            print(f"地址: {addr}")
+            print(f'地址: {addr}')
     else:
-        print(f"位置获取失败: {d.get('error','')}")
+        print(f'位置获取失败: {d.get("error", "")}')
 
 
 def cmd_weather(args):
@@ -84,17 +84,19 @@ def cmd_weather(args):
     if d.get('ok'):
         data = d.get('data', d)
         current = data.get('current', {})
-        print(f"🌤  天气 ({data.get('timezone','?')})")
-        print(f"   当前: {current.get('temperature','?')}°C, {current.get('condition','?')}")
-        print(f"   体感: {current.get('apparentTemperature','?')}°C")
-        print(f"   湿度: {current.get('humidity','?')}%  风速: {current.get('windSpeed','?')}km/h")
+        print(f'🌤  天气 ({data.get("timezone", "?")})')
+        print(f'   当前: {current.get("temperature", "?")}°C, {current.get("condition", "?")}')
+        print(f'   体感: {current.get("apparentTemperature", "?")}°C')
+        print(f'   湿度: {current.get("humidity", "?")}%  风速: {current.get("windSpeed", "?")}km/h')
         daily = data.get('daily', [])
         if daily:
-            print(f"\n  未来 7 天:")
+            print('\n  未来 7 天:')
             for d in daily[:5]:
-                print(f"    {d.get('day','?')}: {d.get('tempLow','?')}-{d.get('tempHigh','?')}°C {d.get('condition','?')}")
+                print(
+                    f'    {d.get("day", "?")}: {d.get("tempLow", "?")}-{d.get("tempHigh", "?")}°C {d.get("condition", "?")}'
+                )
     else:
-        print(f"天气获取失败: {d.get('error','')}")
+        print(f'天气获取失败: {d.get("error", "")}')
 
 
 def cmd_speak(args):
@@ -105,9 +107,9 @@ def cmd_speak(args):
     extra = [a for a in args if a.startswith('--')]
     r = subprocess.run(['android-speak', text, *extra], capture_output=True, text=True, timeout=30)
     if r.returncode == 0:
-        print(f'🔊 播放中: "{text[:50]}{"..." if len(text)>50 else ""}"')
+        print(f'🔊 播放中: "{text[:50]}{"..." if len(text) > 50 else ""}"')
     else:
-        print(f'播放失败: {(r.stdout+r.stderr)[:200]}')
+        print(f'播放失败: {(r.stdout + r.stderr)[:200]}')
 
 
 def cmd_listen():
@@ -123,7 +125,7 @@ def cmd_listen():
             pass
         print(f'📝 识别结果: {r.stdout.strip()[:200]}')
     else:
-        print(f'聆听失败: {(r.stdout+r.stderr)[:200]}')
+        print(f'聆听失败: {(r.stdout + r.stderr)[:200]}')
 
 
 def cmd_alarm(args):
@@ -133,11 +135,11 @@ def cmd_alarm(args):
         return
     r = subprocess.run(['android-alarm', *args], capture_output=True, text=True, timeout=10)
     if r.returncode == 0:
-        print(f'⏰ 闹钟/计时器已设置')
+        print('⏰ 闹钟/计时器已设置')
         if r.stdout.strip():
             print(r.stdout.strip()[:200])
     else:
-        print(f'设置失败: {(r.stdout+r.stderr)[:200]}')
+        print(f'设置失败: {(r.stdout + r.stderr)[:200]}')
 
 
 def cmd_calendar(args):
@@ -153,13 +155,13 @@ def cmd_calendar(args):
                 for ev in d[:10]:
                     title = ev.get('title', '?')
                     start = ev.get('start', '?')
-                    print(f"  {start[:16]:16s} {title}")
+                    print(f'  {start[:16]:16s} {title}')
                 return
         except:
             pass
         print(r.stdout.strip()[:2000])
     else:
-        print(f'日历操作失败: {(r.stdout+r.stderr)[:200]}')
+        print(f'日历操作失败: {(r.stdout + r.stderr)[:200]}')
 
 
 def cmd_clip(args):
@@ -188,13 +190,13 @@ def cmd_contacts(args):
                     name = c.get('displayName', c.get('name', '?'))
                     phones = c.get('phoneNumbers', c.get('phones', []))
                     phone = phones[0] if phones else ''
-                    print(f"  {name:20s} {phone}")
+                    print(f'  {name:20s} {phone}')
                 return
         except:
             pass
         print(r.stdout.strip()[:1000])
     else:
-        print(f'搜索失败: {(r.stdout+r.stderr)[:200]}')
+        print(f'搜索失败: {(r.stdout + r.stderr)[:200]}')
 
 
 def cmd_notification(args):
@@ -202,11 +204,18 @@ def cmd_notification(args):
         title = ''
         body = ''
         for i, a in enumerate(args):
-            if a == '--title' and i+1 < len(args): title = args[i+1]
-            if a == '--body' and i+1 < len(args): body = args[i+1]
+            if a == '--title' and i + 1 < len(args):
+                title = args[i + 1]
+            if a == '--body' and i + 1 < len(args):
+                body = args[i + 1]
         if title:
-            r = subprocess.run(['android-notification', 'send', '--title', title, '--body', body], capture_output=True, text=True, timeout=10)
-            print(f'🔔 通知已发送: {title}' if r.returncode == 0 else f'发送失败: {(r.stdout+r.stderr)[:200]}')
+            r = subprocess.run(
+                ['android-notification', 'send', '--title', title, '--body', body],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            print(f'🔔 通知已发送: {title}' if r.returncode == 0 else f'发送失败: {(r.stdout + r.stderr)[:200]}')
             return
     if args and args[0] == 'clear':
         subprocess.run(['android-notification', 'clear'], capture_output=True, text=True, timeout=5)
@@ -221,7 +230,7 @@ def cmd_notification(args):
                     t = n.get('title', '?')
                     b = n.get('text', n.get('body', ''))
                     app = n.get('packageName', n.get('app', ''))
-                    print(f"  [{app}] {t}: {b[:50]}")
+                    print(f'  [{app}] {t}: {b[:50]}')
                 return
         except:
             pass
@@ -240,14 +249,14 @@ def cmd_photos(args=None):
                     name = p.get('displayName', p.get('name', '?'))
                     date = p.get('dateTaken', p.get('date', ''))[:10]
                     size = p.get('size', 0) // 1024
-                    print(f"  {date:12s} {name:30s} ({size}KB)")
+                    print(f'  {date:12s} {name:30s} ({size}KB)')
                 return
         except:
             pass
         print(r.stdout.strip()[:2000])
     else:
         # Try near-location mode
-        print(f'照片获取失败, 尝试位置搜索...')
+        print('照片获取失败, 尝试位置搜索...')
         r2 = subprocess.run(['android-photos', 'stats'], capture_output=True, text=True, timeout=15)
         print(r2.stdout.strip()[:500] if r2.stdout else '无照片数据')
 

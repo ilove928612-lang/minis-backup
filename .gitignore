@@ -4,8 +4,19 @@ attachments/
 # Python 缓存
 __pycache__/
 
+# 环境变量 (含 API Key)
+memory/env_*.sh
+
 # 自动备份
 shared/backups/
+shared/*.tar.gz
+shared/chat_history.json
+shared/compression_log.jsonl
+shared/context_compression_state.json
+
+# 大文件包
+*.tar.gz
+*.zip
 
 # workspace 项目工作区（含产物报告、图表、配置文件）
 workspace/

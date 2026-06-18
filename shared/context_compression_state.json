@@ -1,8 +1,8 @@
 {
-  "total_compressions": 2,
-  "last_compressed": "2026-06-13T16:14:55.345433",
-  "original_total_messages": 53,
-  "compressed_total_messages": 6,
+  "total_compressions": 9,
+  "last_compressed": "2026-06-17T07:51:21.070082",
+  "original_total_messages": 513,
+  "compressed_total_messages": 3,
   "history": [
     {
       "time": "2026-06-13T16:07:16.416657",
@@ -15,6 +15,62 @@
       "original": 53,
       "compressed": 6,
       "savings_percent": 88.7
+    },
+    {
+      "time": "2026-06-17T05:15:47.533780",
+      "level": "medium",
+      "model": "所有模型尝试失败",
+      "original": 71,
+      "compressed": 14,
+      "savings_pct": 80.3
+    },
+    {
+      "time": "2026-06-17T05:16:18.829852",
+      "level": "light",
+      "model": "deepseek-v4-flash",
+      "original": 51,
+      "compressed": 13,
+      "savings_pct": 74.5
+    },
+    {
+      "time": "2026-06-17T05:17:30.437283",
+      "level": "light",
+      "model": "deepseek-v4-flash",
+      "original": 55,
+      "compressed": 13,
+      "savings_pct": 76.4
+    },
+    {
+      "time": "2026-06-17T06:01:50.925831",
+      "level": "light",
+      "model": "deepseek-v4-flash",
+      "original": 17,
+      "kept": 10,
+      "savings_pct": 41.2
+    },
+    {
+      "time": "2026-06-17T06:04:00.150480",
+      "level": "light",
+      "model": "deepseek-chat",
+      "original": 17,
+      "kept": 10,
+      "savings_pct": 41.2
+    },
+    {
+      "time": "2026-06-17T07:40:13.526063",
+      "level": "light",
+      "model": "deepseek-chat",
+      "original": 17,
+      "kept": 10,
+      "savings_pct": 41.2
+    },
+    {
+      "time": "2026-06-17T07:51:21.070098",
+      "level": "full",
+      "model": "deepseek-chat",
+      "original": 513,
+      "kept": 3,
+      "savings_pct": 99.4
     }
   ]
 }

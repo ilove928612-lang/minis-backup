@@ -6,7 +6,10 @@ Omni-Agent 交互式 Shell
 支持 Tab 补全 / 命令历史 / 自然语言 / 执行计时
 """
 
-import json, subprocess, sys, os, readline, time
+import readline
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 ROOT = Path('/var/minis/skills/cycle-agent')
@@ -120,7 +123,7 @@ def show_banner():
         ('🔧 开发', ['dev', 'mcp']),
         ('💬 系统', ['dashboard', 'shell']),
     ]
-    print(f'\n  Omni-Agent Shell  (22 命令 / Tab 补全 / exit 退出)')
+    print('\n  Omni-Agent Shell  (22 命令 / Tab 补全 / exit 退出)')
     print(f'  {"─"*46}')
     for title, cmds in groups:
         print(f'  {title}', end='')
@@ -128,7 +131,7 @@ def show_banner():
             d = COMMANDS.get(c, '')
             print(f'  {c}', end='')
         print()
-    print(f'  💬  直接说中文也行: "画一只猫" / "项目怎么样" / "体检"')
+    print('  💬  直接说中文也行: "画一只猫" / "项目怎么样" / "体检"')
     print()
 
 

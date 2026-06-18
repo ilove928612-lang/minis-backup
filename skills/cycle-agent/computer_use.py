@@ -18,7 +18,13 @@ Computer Use — 通过 Android AccessibilityService 控制手机
   python3 computer_use.py status            检查服务状态
 """
 
-import json, subprocess, sys, tempfile, time, re
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 A11Y = ['android-a11y-cli', '--compact']
@@ -77,7 +83,7 @@ def cmd_screen():
         else:
             print('⚠️ 截图成功但路径为空')
     else:
-        print(f'⚠️ 截图失败: {ss.get("error",{}).get("message","")}')
+        print(f'⚠️ 截图失败: {ss.get("error", {}).get("message", "")}')
 
     # Dump 屏幕
     dump = run(A11Y + ['ui', 'dump'])
@@ -88,15 +94,17 @@ def cmd_screen():
             return
         # 提取文本
         texts = []
+
         def extract(nodes):
-            for n in (nodes or []):
+            for n in nodes or []:
                 if isinstance(n, dict):
                     t = n.get('text', '') or n.get('contentDescription', '')
                     if t:
                         texts.append(t)
                     extract(n.get('children', []))
+
         extract([data] if isinstance(data, dict) else data)
-        
+
         # 去重取前 60
         seen = set()
         unique = []
@@ -104,18 +112,18 @@ def cmd_screen():
             if t not in seen:
                 seen.add(t)
                 unique.append(t)
-        
+
         if unique:
             print(f'📄 屏幕文本 ({len(unique)} 项):')
             for i, t in enumerate(unique[:60], 1):
                 print(f'  {i}. {t}')
         else:
             print('📄 屏幕文本: (无文字元素)')
-        
+
         # 打印精简结构
-        print(f'\n🔍 完整结构: 使用 "cu find <text>" 精确定位')
+        print('\n🔍 完整结构: 使用 "cu find <text>" 精确定位')
     else:
-        print(f'⚠️ Dump 失败: {dump.get("error",{}).get("message","")}')
+        print(f'⚠️ Dump 失败: {dump.get("error", {}).get("message", "")}')
 
 
 def cmd_tap(target_text):
@@ -127,7 +135,7 @@ def cmd_tap(target_text):
     if r.get('ok'):
         print(f'👆 已点击: "{target_text}"')
     else:
-        print(f'❌ 点击失败: {r.get("error",{}).get("message","")}')
+        print(f'❌ 点击失败: {r.get("error", {}).get("message", "")}')
         print('  tip: 尝试 tap-xy <x> <y> 用坐标点击')
 
 
@@ -140,7 +148,7 @@ def cmd_tap_xy(x, y):
     if r.get('ok'):
         print(f'👆 已点击坐标 ({x}, {y})')
     else:
-        print(f'❌ 点击失败: {r.get("error",{}).get("message","")}')
+        print(f'❌ 点击失败: {r.get("error", {}).get("message", "")}')
 
 
 def cmd_type(text):
@@ -152,7 +160,7 @@ def cmd_type(text):
     if r.get('ok'):
         print(f'⌨️ 已输入: "{text}"')
     else:
-        print(f'❌ 输入失败: {r.get("error",{}).get("message","")}')
+        print(f'❌ 输入失败: {r.get("error", {}).get("message", "")}')
 
 
 def cmd_key(keyname):
@@ -161,7 +169,7 @@ def cmd_key(keyname):
     if r.get('ok'):
         print(f'🔑 按键: {keyname}')
     else:
-        print(f'❌ 按键失败: {r.get("error",{}).get("message","")}')
+        print(f'❌ 按键失败: {r.get("error", {}).get("message", "")}')
 
 
 def cmd_scroll(direction='down'):
@@ -170,7 +178,7 @@ def cmd_scroll(direction='down'):
     if r.get('ok'):
         print(f'📜 已滚动: {direction}')
     else:
-        print(f'❌ 滚动失败: {r.get("error",{}).get("message","")}')
+        print(f'❌ 滚动失败: {r.get("error", {}).get("message", "")}')
 
 
 def cmd_wait(text):
@@ -188,8 +196,9 @@ def summarize_screen(dump_data):
     """从 dump 数据提取可读的屏幕摘要"""
     texts = []
     clickable = []
+
     def walk(nodes, depth=0):
-        for n in (nodes or []):
+        for n in nodes or []:
             t = n.get('text', '')
             cls = n.get('class_name', '')
             bounds = n.get('bounds', None)
@@ -200,23 +209,23 @@ def summarize_screen(dump_data):
                     cx = (bounds[0] + bounds[2]) // 2
                     cy = (bounds[1] + bounds[3]) // 2
                     clickable.append({'text': t, 'x': cx, 'y': cy, 'class': cls.split('.')[-1]})
-            walk(n.get('children', []), depth+1)
-    
+            walk(n.get('children', []), depth + 1)
+
     data = dump_data.get('data', dump_data)
     walk([data] if isinstance(data, dict) and 'children' in data else (data if isinstance(data, list) else [data]))
-    
+
     # 去重
     seen = set()
     unique = [t for t in texts if t not in seen and not seen.add(t)]
-    
+
     return {'texts': unique[:80], 'clickable': clickable[:30]}
 
 
 def llm_analyze_screen(summary, instruction):
     """调用 LLM 分析屏幕并决定下一步操作"""
-    clickable_str = '\n'.join(f"  [{c['x']},{c['y']}] {c['text']} ({c['class']})" for c in summary['clickable'])
-    texts_str = '\n'.join(f"  {t}" for t in summary['texts'])
-    
+    clickable_str = '\n'.join(f'  [{c["x"]},{c["y"]}] {c["text"]} ({c["class"]})' for c in summary['clickable'])
+    texts_str = '\n'.join(f'  {t}' for t in summary['texts'])
+
     prompt = f"""You are a Computer Use agent controlling an Android phone.
 
 Screen content visible:
@@ -238,18 +247,25 @@ Decide the next action. Reply in JSON format with ONE of these structures:
 - {{"action": "fail", "reason": "what went wrong"}}
 
 Reply ONLY the JSON, no other text."""
-    
-    payload = json.dumps({
-        'messages': [
-            {'role': 'system', 'content': 'You are a Computer Use agent. Reply ONLY valid JSON.'},
-            {'role': 'user', 'content': prompt}
-        ]
-    })
+
+    payload = json.dumps(
+        {
+            'messages': [
+                {'role': 'system', 'content': 'You are a Computer Use agent. Reply ONLY valid JSON.'},
+                {'role': 'user', 'content': prompt},
+            ]
+        }
+    )
     f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    f.write(payload); f.close()
+    f.write(payload)
+    f.close()
     try:
-        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
-                    capture_output=True, text=True, timeout=60)
+        r = subprocess.run(
+            ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         if r.returncode == 0:
             d = json.loads(r.stdout)
             text = d.get('text', '').strip()
@@ -257,7 +273,8 @@ Reply ONLY the JSON, no other text."""
             if match:
                 return json.loads(match.group(0))
     finally:
-        if os.path.exists(f.name): os.unlink(f.name)
+        if os.path.exists(f.name):
+            os.unlink(f.name)
     return None
 
 
@@ -268,45 +285,45 @@ def cmd_cu(instruction):
         return
     if not check_service():
         return
-    
+
     max_steps = 10
     fail_count = 0
     step = 0
     result = None
-    
+
     print(f'🎯 目标: {instruction}')
     print(f'⏱  最大步数: {max_steps}')
     print()
-    
+
     while step < max_steps:
         step += 1
         print(f'--- Step {step}/{max_steps} ---')
-        
+
         # 1. 截图
         ss = run(A11Y + ['ui', 'screenshot'])
         if ss.get('ok'):
             path = ss['data'].get('path', '')
             if path:
-                print(f'  📸 截图已保存')
-        
+                print('  📸 截图已保存')
+
         # 2. Dump 屏幕
         dump = run(A11Y + ['ui', 'dump'])
         if not dump.get('ok'):
-            print(f'  ❌ Dump 失败: {dump.get("error",{}).get("message","")}')
+            print(f'  ❌ Dump 失败: {dump.get("error", {}).get("message", "")}')
             break
-        
+
         summary = summarize_screen(dump)
         print(f'  📄 可见 {len(summary["texts"])} 个文本, {len(summary["clickable"])} 个可点击')
-        
+
         # 3. LLM 分析
         decision = llm_analyze_screen(summary, instruction)
         if not decision:
-            print(f'  ❌ LLM 分析失败')
+            print('  ❌ LLM 分析失败')
             break
-        
+
         action = decision.get('action', '')
         print(f'  🤖 决策: {json.dumps(decision, ensure_ascii=False)}')
-        
+
         # 4. 执行操作
         success = False
         if action == 'tap_text':
@@ -333,23 +350,22 @@ def cmd_cu(instruction):
             break
         elif action == 'fail':
             print(f'\n❌ 失败: {decision.get("reason", "未知")}')
-            result = f'failed: {decision.get("reason", "unknown")}'
             break
-        
+
         if not success:
-            print(f'  ⚠️ 操作可能失败')
+            print('  ⚠️ 操作可能失败')
             fail_count += 1
             if fail_count >= 3:
                 print(f'  ❌ 连续 {fail_count} 次失败，终止执行')
                 break
         else:
             fail_count = 0
-        
+
         time.sleep(1)  # 等待 UI 更新
-    
+
     if step >= max_steps:
         print(f'\n⏰ 达到最大步数 ({max_steps})')
-    
+
     print(f'\n📊 执行结束 (步数: {step})')
 
 
@@ -357,15 +373,15 @@ def main():
     if not sys.argv[1:]:
         print(__doc__.strip())
         return
-    
+
     cmd = sys.argv[1]
     args = sys.argv[2:]
-    
+
     # 初始化检查（cu / tap / type / scroll / wait 需要 service）
     if cmd in ('cu', 'computer-use', 'tap', 'tap-xy', 'type', 'key', 'scroll', 'wait', 'screen'):
         if not check_service():
             return
-    
+
     if cmd in ('--help', '-h'):
         print(__doc__.strip())
     elif cmd == 'status':

@@ -1,12 +1,14 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omni-Agent Dashboard</title><style>
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b0d12;color:#d6deff;margin:0;padding:18px;line-height:1.45}.wrap{max-width:760px;margin:auto}.card{background:#151927;border:1px solid #242b40;border-radius:14px;padding:16px;margin:12px 0}h1{font-size:24px}h2{font-size:16px;color:#9db2ff}.big{font-size:42px;font-weight:800;color:#f0a040}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #252b3d;padding:8px;text-align:left;font-size:13px}code,pre{background:#0f1320;border-radius:8px;padding:10px;display:block;overflow:auto;color:#bde0ff}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.num{font-size:24px;font-weight:700;color:#fff}.muted{color:#7f89a8;font-size:12px}
-</style></head><body><div class="wrap"><h1>🌐 Omni-Agent Dashboard</h1><div class="muted">生成时间: 2026-06-17 15:33:13</div>
+</style></head><body><div class="wrap"><h1>🌐 Omni-Agent Dashboard</h1><div class="muted">生成时间: 2026-06-18 03:29:13</div>
 <div class="card"><h2>系统健康</h2><div class="big">92%</div><pre>🩺 Omni-Agent 健康检查中...
 
 ========================================
-  ✅ 磁盘: 84%
-  ✅ 内存: 2.9G 14.7G
-  ❌ Git: 54个未提交 ⚠️
+  ❌ 磁盘: 100% ⚠️
+  ✅ 内存: total        used        free      shared  buff/cache   available
+Mem:          14.7G       11.1G      147.9M       69.1M        3.4G        3.8G
+Swap:         16.0G        6.1G        9.9G
+  ✅ Git: 0个未提交
   ✅ 模型 deepseek-v4-flash: ✅
   ✅ 模型 deepseek-v4-pro: ✅
   ✅ 模型 sensenova-6.7-flash-lite: ✅
@@ -21,12 +23,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
   健康度: 12/13 (92%)
 
 🔧 建议修复:
-  → Git: 54个未提交
+  → 磁盘: 100%
 </pre></div>
-<div class="grid"><div class="card"><div class="num">7</div><div>可用模型</div></div><div class="card"><div class="num">26</div><div>技能</div></div><div class="card"><div class="num">51</div><div>external 参考文件</div></div><div class="card"><div class="num">6</div><div>能力域模板</div></div><div class="card"><div class="num">4</div><div>Omni 项目</div></div><div class="card"><div class="num">28</div><div>工具</div></div></div>
+<div class="grid"><div class="card"><div class="num">7</div><div>可用模型</div></div><div class="card"><div class="num">26</div><div>技能</div></div><div class="card"><div class="num">51</div><div>external 参考文件</div></div><div class="card"><div class="num">6</div><div>能力域模板</div></div><div class="card"><div class="num">6</div><div>Omni 项目</div></div><div class="card"><div class="num">28</div><div>工具</div></div></div>
 <div class="card"><h2>8 阶段资源覆盖</h2><table><tr><th>阶段</th><th>名称</th><th>参考文件数</th></tr><tr><td>P1</td><td>诊断</td><td>6</td></tr><tr><td>P2</td><td>设计</td><td>18</td></tr><tr><td>P3</td><td>编码</td><td>6</td></tr><tr><td>P4</td><td>审核</td><td>11</td></tr><tr><td>P5</td><td>验证</td><td>8</td></tr><tr><td>P6</td><td>调试</td><td>5</td></tr><tr><td>P7</td><td>优化</td><td>1</td></tr><tr><td>P8</td><td>知识库</td><td>10</td></tr></table></div>
 <div class="card"><h2>能力域覆盖</h2><table><tr><th>域</th><th>ID</th><th>默认阶段</th><th>模板</th></tr><tr><td>安全审计</td><td>security</td><td>P4</td><td>security-audit.md</td></tr><tr><td>数据分析</td><td>data</td><td>P3</td><td>data-analysis.md</td></tr><tr><td>创意设计</td><td>creative</td><td>P2</td><td>creative-design.md</td></tr><tr><td>影视创作</td><td>film</td><td>P2</td><td>film-creation.md</td></tr><tr><td>研究调研</td><td>research</td><td>P2</td><td>research.md</td></tr><tr><td>文档生成</td><td>documentation</td><td>P8</td><td>documentation.md</td></tr></table></div>
-<div class="card"><h2>Omni 项目</h2><table><tr><th>项目</th><th>域</th><th>exec</th><th>report</th><th>下一步</th></tr><tr><td>cycle-agent安全审计</td><td>安全审计</td><td>✅</td><td>✅</td><td>复核 audit.md 发现项</td></tr><tr><td>cycle-agent文档</td><td>文档生成</td><td>✅</td><td>✅</td><td>复核 draft.md</td></tr><tr><td>写一个30秒短视频分镜</td><td>影视创作</td><td>✅</td><td>—</td><td>填写 brief/storyboard 内容后 exec</td></tr><tr><td>销售数据分析</td><td>数据分析</td><td>✅</td><td>✅</td><td>完成/可复查</td></tr></table></div>
+<div class="card"><h2>Omni 项目</h2><table><tr><th>项目</th><th>域</th><th>exec</th><th>report</th><th>下一步</th></tr><tr><td>cycle-agent安全审计</td><td>安全审计</td><td>✅</td><td>✅</td><td>复核 audit.md 发现项</td></tr><tr><td>cycle-agent文档</td><td>文档生成</td><td>✅</td><td>✅</td><td>复核 draft.md</td></tr><tr><td>产品海报设计</td><td>创意设计</td><td>✅</td><td>✅</td><td>复核 prompts 内容并选择方向</td></tr><tr><td>写一个30秒短视频分镜</td><td>影视创作</td><td>✅</td><td>✅</td><td>复核 storyboard/prompts 内容</td></tr><tr><td>框架选型调研</td><td>研究调研</td><td>✅</td><td>✅</td><td>复核 matrix/report 内容</td></tr><tr><td>销售数据分析</td><td>数据分析</td><td>✅</td><td>✅</td><td>完成/可复查</td></tr></table></div>
 <div class="card"><h2>模型</h2><table><tr><th>ID</th><th>能力</th><th>窗口</th></tr><tr><td>deepseek-v4-flash</td><td>text_input,text_output</td><td>1000000</td></tr><tr><td>deepseek-v4-pro</td><td>text_input,text_output</td><td>1000000</td></tr><tr><td>sensenova-6.7-flash-lite</td><td>text_input,text_output</td><td>?</td></tr><tr><td>agnes-image-2.1-flash</td><td>image_input,image_output,audio_input,pdf_input</td><td>?</td></tr><tr><td>ark-code-latest</td><td>text_input,text_output</td><td>?</td></tr><tr><td>agnes-video-v2.0</td><td>image_input,image_output,audio_input,video_input,pdf_input</td><td>?</td></tr><tr><td>agnes-2.0-flash</td><td>text_input,text_output</td><td>?</td></tr></table></div>
 <div class="card"><h2>入口命令</h2><pre>python3 /var/minis/skills/cycle-agent/omni.py route "你的需求"
 python3 /var/minis/skills/cycle-agent/omni.py search "关键词"

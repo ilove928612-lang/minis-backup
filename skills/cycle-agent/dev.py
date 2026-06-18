@@ -9,13 +9,16 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   format         代码格式化 (ruff)
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
-  stats          项目统计 (文件数/行数/技能数/磁盘)
+  commit         智能提交 (分析变更→消息→提交)
+  review         审查当前变更 (diff+安全)
+  precommit      安装 Git pre-commit 钩子
+  stats          项目统计
   test           运行所有测试
-  lint           检查 Python 语法 (编译)
   clean          清理临时文件和残留 git 对象
   info <路径>    显示文件/目录信息
   find <关键词>  搜索项目文件
   check          全面检查 + 建议
+  setup          安装推荐工具
 
 例:
   python3 dev.py stats
@@ -23,7 +26,11 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   python3 dev.py clean
 """
 
-import json, subprocess, sys, os, re, shutil
+import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 MINIS = Path('/var/minis')
@@ -133,7 +140,7 @@ def cmd_stats():
     print(f'  Markdown:      {md_count} 个文件 ({md_lines} 行)')
     print(f'  总大小:        {total_size // 1024 // 1024}MB (不含 .git)')
     print()
-    print(f'  主要技能:')
+    print('  主要技能:')
     for s in skills[:12]:
         name = s.name
         has_git = ' (独立仓库)' if name in git_repos else ''
@@ -212,6 +219,72 @@ def cmd_lint():
         print(f'  ⚠️  {errors}/{total} 个文件编译失败')
 
 
+
+def cmd_commit():
+    """智能 Git 提交"""
+    r = subprocess.run(['git', 'status', '--short'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    files = [l for l in r.stdout.splitlines() if l.strip()]
+    if not files:
+        print('  no changes'); return
+    print(f'  {len(files)} files changed')
+
+    # 先尝试自动修复 ruff 问题
+    if _tool_ok('ruff'):
+        subprocess.run(['ruff', 'check', '--fix', str(CYCLE), '--quiet'], capture_output=True, text=True, timeout=30)
+
+    diff_r = subprocess.run(['git', 'diff', '--stat'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    diff_text = subprocess.run(['git', 'diff'], cwd=str(MINIS), capture_output=True, text=True, timeout=15).stdout[:2000]
+
+    msg = None
+    if diff_text.strip():
+        try:
+            import json as _json
+            import os
+            import tempfile
+            pl = _json.dumps({'messages': [{'role': 'user', 'content': f"Generate a git commit message (one line, <72 chars) for:\n{diff_text[:1500]}"}]})
+            f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False); f.write(pl); f.close()
+            llm_r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=30)
+            if os.path.exists(f.name): os.unlink(f.name)
+            if llm_r.returncode == 0:
+                d = _json.loads(llm_r.stdout)
+                msg = d.get('text', '').strip().split('\n')[0][:72]
+        except: pass
+
+    if not msg:
+        types = ['.py' for f in files if '.py' in f]
+        msg = f'update ({len(files)} files)' if not types else f'update: {len(types)} py files ({len(files)} total)'
+
+    subprocess.run(['git', 'add', '-A'], cwd=str(MINIS), capture_output=True, text=True, timeout=15)
+    cmt_r = subprocess.run(['git', 'commit', '-m', msg], cwd=str(MINIS), capture_output=True, text=True, timeout=15)
+    print(f'  commit: {msg}')
+    print(f'  {"OK" if cmt_r.returncode == 0 else "FAIL: " + cmt_r.stderr[:100]}')
+
+
+def cmd_review():
+    """审查当前变更"""
+    r = subprocess.run(['git', 'status', '--short'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    files = [l for l in r.stdout.splitlines() if l.strip()]
+    if not files: print('  no changes'); return
+    print(f'  {len(files)} changed files')
+
+    diff_text = subprocess.run(['git', 'diff'], cwd=str(MINIS), capture_output=True, text=True, timeout=15).stdout
+    susp = []
+    for pattern, desc in [(r'(?i)(api.key|secret|token|password)\s*[=:]\s*["\'][^"\']{8,}', 'secret leak'),
+                          (r'(?i)debug\s*=\s*True', 'debug on'), (r'shell=True', 'shell=True')]:
+        if re.search(pattern, diff_text): susp.append(desc)
+    if susp: print(f'  WARN: {", ".join(susp)}')
+    else: print('  OK: no secrets found')
+
+
+def cmd_precommit():
+    """安装 Git pre-commit 钩子"""
+    hp = MINIS / '.git' / 'hooks' / 'pre-commit'
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    content = '#!/bin/sh\n# Omni pre-commit hook\nCHANGED_PY=$(git diff --cached --name-only --diff-filter=ACM | grep "\\.py$")\nif [ -n "$CHANGED_PY" ] && command -v ruff >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && ruff check --select=E9,F "$f" --quiet || { echo "ruff error in $f"; exit 1; }\n  done\nfi\ngit diff --cached | grep -E "(api_key|secret|token|password)" >/dev/null 2>&1 && { echo "possible secret leak"; exit 1; }\necho "pre-commit ok"\n'
+    hp.write_text(content, encoding='utf-8'); hp.chmod(0o755)
+    print(f'  pre-commit hook installed: {hp}')
+    print('  runs: ruff + secret scan before each commit')
+
 def cmd_format():
     """代码格式化 (ruff)"""
     if not _tool_ok('ruff'):
@@ -237,9 +310,9 @@ def cmd_safety():
                 for i in issues[:15]:
                     print(f'  [{i["issue_severity"]}] {i["filename"]}:{i["line_number"]} - {i["issue_text"][:80]}')
             else:
-                print(f'✅ bandit: 无安全问题')
+                print('✅ bandit: 无安全问题')
         except:
-            print(f'⚠️ bandit 输出解析失败')
+            print('⚠️ bandit 输出解析失败')
     else:
         print('❌ bandit 未安装, 运行: pip install bandit')
 
@@ -310,9 +383,9 @@ def cmd_clean():
 
     if git_tmp_count > 0:
         print(f'  发现 {git_tmp_count} 个残留 git 临时文件 ({git_tmp // 1024}KB)')
-        print(f'  → 建议在手机上用文件管理器删除，或运行 git gc')
+        print('  → 建议在手机上用文件管理器删除，或运行 git gc')
     else:
-        print(f'  无残留 git 临时文件')
+        print('  无残留 git 临时文件')
 
     # 检查嵌套 git 仓库
     nested = []
@@ -321,8 +394,8 @@ def cmd_clean():
             nested.append(d.name)
     if nested:
         print(f'\n  嵌套 git 仓库: {len(nested)} 个')
-        print(f'  → 它们在独立的 .git 中占用空间')
-        print(f'  → 如需释放空间，可在每个仓库内运行: git gc --aggressive')
+        print('  → 它们在独立的 .git 中占用空间')
+        print('  → 如需释放空间，可在每个仓库内运行: git gc --aggressive')
 
     # 检查 backups
     backups = MINIS / 'shared' / 'backups'
@@ -330,9 +403,9 @@ def cmd_clean():
         bk_size = sum(f.stat().st_size for f in backups.glob('**/*') if f.is_file())
         if bk_size > 0:
             print(f'\n  备份文件: {bk_size // 1024 // 1024}MB (shared/backups/)')
-            print(f'  → 确认不需要后可删除: rm -rf shared/backups/*')
+            print('  → 确认不需要后可删除: rm -rf shared/backups/*')
 
-    print(f'\n  建议下一步: dev check')
+    print('\n  建议下一步: dev check')
 
 
 def cmd_info(path_str):
@@ -353,7 +426,7 @@ def cmd_info(path_str):
         print(f'  文件: {total} (Python: {py}, Markdown: {md})')
         print(f'  大小: {size}MB')
         if is_git_repo(path):
-            print(f'  独立 git 仓库: 是')
+            print('  独立 git 仓库: 是')
     else:
         sz = path.stat().st_size
         print(f'{path.name} ({sz // 1024}KB)')
@@ -431,9 +504,9 @@ def cmd_check():
         )
         last = r.stdout.splitlines()[-1] if r.stdout.strip() else '?'
         ok = r.returncode == 0
-        print(f'  {"✅" if ok else "❌"} 测试: {last}' if ok else f'  ❌ 测试失败')
+        print(f'  {"✅" if ok else "❌"} 测试: {last}' if ok else '  ❌ 测试失败')
     except:
-        print(f'  ⚠️ 测试超时')
+        print('  ⚠️ 测试超时')
 
     # 5. 外部索引
     idx = CYCLE / 'external' / 'INDEX.json'
@@ -442,9 +515,9 @@ def cmd_check():
             data = json.loads(idx.read_text())
             print(f'  ✅ external 索引: {data["total"]} 个文件')
         except:
-            print(f'  ⚠️ external 索引损坏')
+            print('  ⚠️ external 索引损坏')
     else:
-        print(f'  ⚠️ 无 external 索引')
+        print('  ⚠️ 无 external 索引')
 
     print()
     print('  建议:')
@@ -469,6 +542,9 @@ def main():
         'lint': cmd_lint,
         'format': cmd_format,
         'safety': cmd_safety,
+        'commit': cmd_commit,
+        'review': cmd_review,
+        'precommit': cmd_precommit,
         'clean': cmd_clean,
         'info': lambda: cmd_info(' '.join(args) if args else str(MINIS)),
         'find': lambda: cmd_find(args),
