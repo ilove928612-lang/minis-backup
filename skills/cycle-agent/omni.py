@@ -1957,6 +1957,26 @@ def cmd_projects(args):
         return
 
 
+
+    # 默认表格输出
+    yn = lambda v: '✅' if v else '—'
+    yn2 = lambda v: '🎨' if v else '—'
+    yn3 = lambda v: '🎬' if v else '—'
+    print(f'# Omni Projects ({len(rows)})')
+    print('')
+    print('| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |')
+    print('|---|---:|---:|---:|---:|---:|---:|---|')
+    for r in rows:
+        print(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
+    out = Path('/var/minis/workspace/omni-projects/PROJECTS.md')
+    olines = ['# Omni Projects', '', '| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |', '|---|---:|---:|---:|---:|---:|---:|---|']
+    for r in rows:
+        olines.append(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
+    out.write_text('\n'.join(olines) + '\n', encoding='utf-8')
+    print(f"\n✅ 已写入: {out}")
+
+
+
 def _load_agnes_key():
     key_file = Path('/var/minis/memory/env_agnes.sh')
     if not key_file.exists():
