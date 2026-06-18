@@ -1692,7 +1692,7 @@ def cmd_generate(args):
             print(f'  [--dry-run 跳过]')
             continue
         if is_video:
-            path, err = gen_video(prompts[i], out_path, num_frames=24)
+            path, err = gen_video(prompts[i], out_path, num_frames=17)
         else:
             path, err = gen_image(prompts[i], out_path, '1024x768')
         if path:
@@ -1913,7 +1913,7 @@ def cmd_gen_image(args):
             print(f'  ![{slug}]({minis_url(path)})')
 
 
-def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=512, model='agnes-video-v2.0'):
+def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=512, model='agnes-video-v2.0'):
     """调用 Agnes 视频 API (异步任务)。返回 (path, error)。"""
     api_key = _load_agnes_key()
     if not api_key:
@@ -1934,10 +1934,12 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
         data = json.loads(r.stdout)
         if 'error' in data:
             return None, f'API 错误: {data["error"].get("message","未知")}'
-        task_data = data.get('data')
-        if not task_data or not isinstance(task_data, list) or len(task_data) == 0:
-            return None, f'无任务数据, 响应: {r.stdout[:200]}'
-        task_id = task_data[0].get('id', '')
+        # 视频 API 返回格式: {"id":"task_xxx","video_id":"video_xxx"} 在根层级
+        task_id = data.get('id', '')
+        if not task_id:
+            task_data = data.get('data')
+            if task_data and isinstance(task_data, list) and len(task_data) > 0:
+                task_id = task_data[0].get('id', '')
         if not task_id:
             return None, f'无任务 ID, 响应: {r.stdout[:200]}'
         print(f'  task created: {task_id[:16]}...')
@@ -1954,11 +1956,19 @@ def gen_video(prompt, out_path, num_frames=24, frame_rate=12, width=512, height=
             if r2.returncode != 0:
                 continue
             d2 = json.loads(r2.stdout)
-            task_data2 = d2.get('data')
-            if not task_data2 or not isinstance(task_data2, list) or len(task_data2) == 0:
+            # 尝试两种格式: data[0] 或根层级
+            status = d2.get('status', '')
+            video_url = d2.get('url', '')
+            if not status:
+                dd = d2.get('data', [{}])
+                if isinstance(dd, list) and len(dd) > 0:
+                    status = dd[0].get('status', 'unknown')
+                    video_url = dd[0].get('url', '')
+                elif isinstance(dd, dict):
+                    status = dd.get('status', 'unknown')
+                    video_url = dd.get('url', '')
+            if not status or status == 'unknown':
                 continue
-            status = task_data2[0].get('status', 'unknown')
-            video_url = task_data2[0].get('url', '')
             print(f'  poll {attempt+1}: {status}' + (f' -> url ok' if video_url else ''))
             if status == 'succeeded' and video_url:
                 break
@@ -2070,13 +2080,13 @@ def cmd_gen_video(args):
         print('用法: omni.py gen-video <prompt> [选项]')
         print('选项:')
         print('  --count N         生成 N 段 (默认 1，最多 3)')
-        print('  --duration S      时长秒数 (num_frames/frame_rate)')
+        print('  --duration S      时长秒数 (自动对齐到 8n+1 帧)')
         print('  --dry-run         只看最终 prompt，不调 API')
         print('  --model NAME       视频模型 (默认 agnes-video-v2.0)')
-        print('  --frames N         帧数 (默认 24)')
+        print('  --frames N         帧数 (自动对齐到 8n+1: 9,17,25,33... 默认 17)')
         print('  --fps N            帧率 (默认 12)')
         print('  --size WxH         分辨率 (默认 512x512)')
-        print('  视频参数: 默认 24帧/12fps/512x512，约 2 秒')
+        print('  视频参数: 约 1.4 秒 (17帧/12fps/512x512)')
         print('例:')
         print('  gen-video "A cat playing"')
         print('  gen-video "cyberpunk city rain" --count 2')
@@ -2084,7 +2094,7 @@ def cmd_gen_video(args):
     count = 1
     duration = 2.0
     video_model = 'agnes-video-v2.0'
-    video_frames = 24
+    video_frames = 17
     video_fps = 12
     video_width = 512
     video_height = 512
@@ -2103,7 +2113,7 @@ def cmd_gen_video(args):
         if args[i] in ('--model', '-m') and i + 1 < len(args):
             video_model = args[i+1]; i += 2; continue
         if args[i] in ('--frames',) and i + 1 < len(args):
-            try: video_frames = max(int(args[i+1]), 4); i += 2; continue
+            try: video_frames = max(int(args[i+1]), 9); video_frames = ((video_frames - 1) // 8) * 8 + 1; i += 2; continue
             except ValueError: pass
         if args[i] in ('--fps',) and i + 1 < len(args):
             try: video_fps = max(int(args[i+1]), 1); i += 2; continue
@@ -2119,6 +2129,7 @@ def cmd_gen_video(args):
         num_frames = video_frames
     else:
         num_frames = int(duration * video_fps)
+        num_frames = ((num_frames - 1) // 8) * 8 + 1  # 对齐到 8n+1 格式
     attach = Path('/var/minis/attachments')
     attach.mkdir(exist_ok=True)
     slug = re.sub(r'[^\w\u4e00-\u9fff-]+', '-', prompt)[:40].strip('-') or 'gen-video'
