@@ -130,6 +130,18 @@ def create_task(title, description):
 # ══════════════════════════════════════════════════════════
 
 VOLC_KEY = os.environ.get('VOLC_API_KEY', '')
+# 如果环境变量没设，尝试从记忆文件加载
+if not VOLC_KEY:
+    for env_file in [BASE / 'memory' / 'env_volc.sh', Path('/var/minis/memory/env_volc.sh')]:
+        if env_file.exists():
+            try:
+                content = env_file.read_text()
+                for line in content.splitlines():
+                    if 'VOLC_API_KEY=' in line:
+                        VOLC_KEY = line.split('=', 1)[1].strip().strip('"').strip("'")
+                        os.environ['VOLC_API_KEY'] = VOLC_KEY
+                        break
+            except: pass
 VOLC_URL = 'https://ark.cn-beijing.volces.com/api/coding/v1/chat/completions'
 DEEPSEEK_KEY = None  # 备用
 
@@ -370,8 +382,15 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10):
         tcs = resp.get('tool_calls', [])
         
         if not tcs:
-            # LLM 没有调工具 → 返回文本
-            return text
+            # LLM 没有调工具 → 检查是否在抱怨没有工具
+            text_lower = (text or '').lower()
+            no_tool_phrases = ['没有工具', '无法访问', '不能执行', '没有提供', '无工具', 'no tool', "can't execute", 'unable to', 'not available', 'don\'t have']
+            if any(p in text_lower for p in no_tool_phrases) and turn < max_turns - 1:
+                # 强制重试：注入明确有工具的提示
+                messages.append({'role': 'user', 'content': f'你有可用的工具: bash, read_file, write_file, edit_file, glob。直接用 bash 执行命令，不要解释不能做什么。'})
+                continue
+            # 否则返回文本
+            return text or '(empty response)'
         
         # 有工具调用 → 添加 assistant 消息（含 tool_calls）
         assistant_msg = {
@@ -394,13 +413,25 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10):
             args_raw = tc.get('arguments', '{}')
             args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
             
-            # 参数修复：cmd → command
+            # 参数修复：兼容各种 LLM 输出格式
+            if isinstance(args, str):
+                try: args = json.loads(args)
+                except: args = {'command': args}
+            # cmd → command
             if 'cmd' in args and 'command' not in args:
                 args['command'] = args.pop('cmd')
-            if 'timeout' in args:
-                args.pop('timeout')
-            if 'timeout_ms' in args:
-                args.pop('timeout_ms')
+            # 去掉多余的参数
+            for extra in ['timeout', 'timeout_ms', 'timeout_seconds', 'description', 'cwd', 'workdir']:
+                args.pop(extra, None)
+            # 如果 bash 没有 command 参数，尝试用其他字段拼
+            if name == 'bash' and 'command' not in args:
+                for k in ['cmd', 'script', 'run', 'code', 'line']:
+                    if k in args:
+                        args['command'] = str(args.pop(k))
+                        break
+            # 如果还是没有 command，用所有剩余参数拼
+            if name == 'bash' and 'command' not in args:
+                args['command'] = ' '.join(str(v) for v in args.values())
             
             result = _worker_execute_tool(name, args)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
