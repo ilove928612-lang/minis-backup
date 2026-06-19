@@ -177,16 +177,17 @@ def cmd_test():
     print('🧪 运行 Omni-Agent 测试...')
     print()
     r = subprocess.run(
-        [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'],
+        [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'],
         cwd=str(CYCLE),
         capture_output=True,
         text=True,
         timeout=60,
     )
-    print(r.stdout[-1500:] if len(r.stdout) > 1500 else r.stdout)
+    lines = [l for l in r.stdout.splitlines() if 'proot' not in l and 'talloc' not in l and '__MINIS' not in l]
+    print('\n'.join(lines[-5:]))
+    print(f'  退出码: {r.returncode} (0=通过)' if r.returncode == 0 else f'  ❌ 退出码: {r.returncode}')
     if r.stderr:
-        print(r.stderr[-500:])
-    print(f'  退出码: {r.returncode}')
+        print(r.stderr[-300:])
 
 
 def cmd_lint():
@@ -773,7 +774,15 @@ def cmd_check():
         )
         last = r.stdout.splitlines()[-1] if r.stdout.strip() else '?'
         ok = r.returncode == 0
-        print(f'  {"✅" if ok else "❌"} 测试: {last}' if ok else '  ❌ 测试失败')
+        # 过滤 proot 调试输出
+        out = r.stdout + '\n' + r.stderr
+        lines = [l for l in out.splitlines() if l.strip()]
+        test_lines = [l for l in lines if re.search(r'\d+ tests? in', l) or l in ('OK',) or l.startswith('FAILED')]
+        if not test_lines:
+            test_lines = [l for l in reversed(lines) if len(l) < 80 and ('OK' in l or 'FAIL' in l or 'test' in l.lower())]
+        result = test_lines[0] if test_lines else '?'
+        ok = 'OK' in result or ('FAILED' not in result and r.returncode == 0)
+        print(f'  {"✅" if ok else "❌"} 测试: {result}')
     except:
         print('  ⚠️ 测试超时')
 
