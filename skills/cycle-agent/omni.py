@@ -3691,6 +3691,9 @@ def dispatch(cmd, args):
     elif cmd == 'run-loop':
         subprocess.run([sys.executable, str(ROOT / 'loop_engine.py'), *args])
         return True
+    elif cmd == 'team':
+        subprocess.run([sys.executable, str(ROOT / 'team_engine.py'), *args])
+        return True
     elif cmd == 'doctor':
         subprocess.run([sys.executable, str(ROOT / 'dev.py'), 'check'])
         return True
