@@ -9,7 +9,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   hook <子命令>    Hook 系统 (status/install/rules)
   feature [需求]   特性开发工作流 (7 阶段)
   format         代码格式化 (ruff)
-  lint           全面检查 (编译+ruff+安全)
+  lint [--fix]    全面检查 (--fix 自动修复 ruff)
   safety         安全扫描 (bandit)
   typecheck      类型检查 (mypy)
   commit         智能提交 (分析变更→消息→提交)
@@ -199,9 +199,16 @@ def cmd_test():
 
 
 def cmd_lint():
-    """Python 编译检查所有文件"""
+    """Python 编译检查所有文件。--fix 自动修复"""
+    do_fix = '--fix' in sys.argv
     print('🔍 Python 编译检查...')
     print()
+    if do_fix and _tool_ok('ruff'):
+        r = subprocess.run(
+            ['ruff', 'check', '--fix', str(CYCLE), '--quiet'], capture_output=True, text=True, timeout=30
+        )
+        subprocess.run(['ruff', 'format', str(CYCLE), '--quiet'], capture_output=True, text=True, timeout=30)
+        print('  ✅ ruff 自动修复完成')
     errors = 0
     total = 0
     for root, dirs, files in os.walk(MINIS):
@@ -236,13 +243,13 @@ def cmd_lint():
         print(f'  ⚠️  {errors}/{total} 个文件编译失败')
 
 
-
 def cmd_commit():
     """智能 Git 提交"""
     r = subprocess.run(['git', 'status', '--short'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
     files = [l for l in r.stdout.splitlines() if l.strip()]
     if not files:
-        print('  no changes'); return
+        print('  no changes')
+        return
     print(f'  {len(files)} files changed')
 
     # 先尝试自动修复 ruff 问题
@@ -250,7 +257,9 @@ def cmd_commit():
         subprocess.run(['ruff', 'check', '--fix', str(CYCLE), '--quiet'], capture_output=True, text=True, timeout=30)
 
     diff_r = subprocess.run(['git', 'diff', '--stat'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
-    diff_text = subprocess.run(['git', 'diff'], cwd=str(MINIS), capture_output=True, text=True, timeout=15).stdout[:2000]
+    diff_text = subprocess.run(['git', 'diff'], cwd=str(MINIS), capture_output=True, text=True, timeout=15).stdout[
+        :2000
+    ]
 
     msg = None
     if diff_text.strip():
@@ -258,14 +267,33 @@ def cmd_commit():
             import json as _json
             import os
             import tempfile
-            pl = _json.dumps({'messages': [{'role': 'user', 'content': f"Generate a git commit message (one line, <72 chars) for:\n{diff_text[:1500]}"}]})
-            f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False); f.write(pl); f.close()
-            llm_r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name], capture_output=True, text=True, timeout=30)
-            if os.path.exists(f.name): os.unlink(f.name)
+
+            pl = _json.dumps(
+                {
+                    'messages': [
+                        {
+                            'role': 'user',
+                            'content': f'Generate a git commit message (one line, <72 chars) for:\n{diff_text[:1500]}',
+                        }
+                    ]
+                }
+            )
+            f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+            f.write(pl)
+            f.close()
+            llm_r = subprocess.run(
+                ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if os.path.exists(f.name):
+                os.unlink(f.name)
             if llm_r.returncode == 0:
                 d = _json.loads(llm_r.stdout)
                 msg = d.get('text', '').strip().split('\n')[0][:72]
-        except: pass
+        except:
+            pass
 
     if not msg:
         types = ['.py' for f in files if '.py' in f]
@@ -282,81 +310,133 @@ def cmd_commit_push():
     cmd_commit()
     remote = subprocess.run(['git', 'remote'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
     remotes = [r for r in remote.stdout.splitlines() if r.strip()]
-    if not remotes: print('  no remote'); return
-    br = subprocess.run(['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip() or 'master'
+    if not remotes:
+        print('  no remote')
+        return
+    br = (
+        subprocess.run(
+            ['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10
+        ).stdout.strip()
+        or 'master'
+    )
     for rmt in remotes:
         p = subprocess.run(['git', 'push', rmt, br], cwd=str(MINIS), capture_output=True, text=True, timeout=30)
-        print(f'  {'OK' if p.returncode==0 else "FAIL"}: git push {rmt} {br}')
+        print(f'  {"OK" if p.returncode == 0 else "FAIL"}: git push {rmt} {br}')
 
 
 def cmd_pr():
     """创建 Pull Request"""
-    br = subprocess.run(['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip()
-    last = subprocess.run(['git', 'log', '-1', '--pretty=%B'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
+    br = subprocess.run(
+        ['git', 'branch', '--show-current'], cwd=str(MINIS), capture_output=True, text=True, timeout=10
+    ).stdout.strip()
+    last = subprocess.run(
+        ['git', 'log', '-1', '--pretty=%B'], cwd=str(MINIS), capture_output=True, text=True, timeout=10
+    )
     title = last.stdout.strip().split('\n')[0][:72] if last.stdout.strip() else 'update'
     gh = subprocess.run(['which', 'gh'], capture_output=True, text=True, timeout=5)
     if gh.returncode == 0:
-        r = subprocess.run(['gh', 'pr', 'create', '--title', title, '--body', title], cwd=str(MINIS), capture_output=True, text=True, timeout=30)
-        print(f'  PR: {r.stdout.strip() if r.returncode==0 else r.stderr[:100]}'); return
+        r = subprocess.run(
+            ['gh', 'pr', 'create', '--title', title, '--body', title],
+            cwd=str(MINIS),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        print(f'  PR: {r.stdout.strip() if r.returncode == 0 else r.stderr[:100]}')
+        return
     token = os.environ.get('GITHUB_TOKEN', '')
     if not token:
-        c = subprocess.run(['git', 'config', '--get', 'github.token'], capture_output=True, text=True, timeout=5); token = c.stdout.strip()
-    if not token: print(f'  need GITHUB_TOKEN or gh CLI. branch={br} title={title}'); return
+        c = subprocess.run(['git', 'config', '--get', 'github.token'], capture_output=True, text=True, timeout=5)
+        token = c.stdout.strip()
+    if not token:
+        print(f'  need GITHUB_TOKEN or gh CLI. branch={br} title={title}')
+        return
     import json as _json
     import re as _re
     import urllib.request as _ur
-    url = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=str(MINIS), capture_output=True, text=True, timeout=10).stdout.strip()
+
+    url = subprocess.run(
+        ['git', 'remote', 'get-url', 'origin'], cwd=str(MINIS), capture_output=True, text=True, timeout=10
+    ).stdout.strip()
     m = _re.search(r'github\.com[:/](.+)/(.+?)\.git', url)
-    if not m: print('  not a GitHub repo'); return
-    data = _json.dumps({'title':title,'head':br,'base':'master','body':title}).encode()
-    req = _ur.Request(f'https://api.github.com/repos/{m.group(1)}/{m.group(2)}/pulls', data=data,
-                      headers={'Authorization':f'token {token}','Content-Type':'application/json'}, method='POST')
+    if not m:
+        print('  not a GitHub repo')
+        return
+    data = _json.dumps({'title': title, 'head': br, 'base': 'master', 'body': title}).encode()
+    req = _ur.Request(
+        f'https://api.github.com/repos/{m.group(1)}/{m.group(2)}/pulls',
+        data=data,
+        headers={'Authorization': f'token {token}', 'Content-Type': 'application/json'},
+        method='POST',
+    )
     try:
         resp = _ur.urlopen(req, timeout=30)
-        print(f'  PR #{_json.loads(resp.read()).get("number","?")}')
-    except Exception as e: print(f'  API fail: {e}')
+        print(f'  PR #{_json.loads(resp.read()).get("number", "?")}')
+    except Exception as e:
+        print(f'  API fail: {e}')
 
 
 def cmd_review():
     """审查当前变更"""
     r = subprocess.run(['git', 'status', '--short'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
     files = [l for l in r.stdout.splitlines() if l.strip()]
-    if not files: print('  no changes'); return
+    if not files:
+        print('  no changes')
+        return
     print(f'  {len(files)} changed files')
 
     diff_text = subprocess.run(['git', 'diff'], cwd=str(MINIS), capture_output=True, text=True, timeout=15).stdout
     susp = []
-    for pattern, desc in [(r'(?i)(api.key|secret|token|password)\s*[=:]\s*["\'][^"\']{8,}', 'secret leak'),
-                          (r'(?i)debug\s*=\s*True', 'debug on'), (r'shell=True', 'shell=True')]:
-        if re.search(pattern, diff_text): susp.append(desc)
-    if susp: print(f'  WARN: {", ".join(susp)}')
-    else: print('  OK: no secrets found')
+    for pattern, desc in [
+        (r'(?i)(api.key|secret|token|password)\s*[=:]\s*["\'][^"\']{8,}', 'secret leak'),
+        (r'(?i)debug\s*=\s*True', 'debug on'),
+        (r'shell=True', 'shell=True'),
+    ]:
+        if re.search(pattern, diff_text):
+            susp.append(desc)
+    if susp:
+        print(f'  WARN: {", ".join(susp)}')
+    else:
+        print('  OK: no secrets found')
 
 
 def cmd_changelog():
     """从 Git 历史生成 CHANGELOG.md"""
     print('📝 生成 CHANGELOG.md...')
-    r = subprocess.run(['git', 'log', '--oneline', '--no-decorate', '-100'],
-                      cwd=str(MINIS), capture_output=True, text=True, timeout=15)
+    r = subprocess.run(
+        ['git', 'log', '--oneline', '--no-decorate', '-100'], cwd=str(MINIS), capture_output=True, text=True, timeout=15
+    )
     commits = r.stdout.splitlines()
-    if not commits: print('  no commits'); return
+    if not commits:
+        print('  no commits')
+        return
 
     groups = {'feat': [], 'fix': [], 'refactor': [], 'docs': [], 'toolchain': [], 'other': []}
-    keywords = {'feat': ['新增','添加','add','feat','feature','gen-'],
-                'fix': ['修复','fix','修','bug'],
-                'refactor': ['重构','refactor','清理','优化','clean','remove','删除','重写'],
-                'docs': ['文档','doc','readme','README'],
-                'toolchain': ['工具链','toolchain','mcp','dev ','ci','test']}
+    keywords = {
+        'feat': ['新增', '添加', 'add', 'feat', 'feature', 'gen-'],
+        'fix': ['修复', 'fix', '修', 'bug'],
+        'refactor': ['重构', 'refactor', '清理', '优化', 'clean', 'remove', '删除', '重写'],
+        'docs': ['文档', 'doc', 'readme', 'README'],
+        'toolchain': ['工具链', 'toolchain', 'mcp', 'dev ', 'ci', 'test'],
+    }
     for c in commits:
         msg = c.split(' ', 1)[-1] if ' ' in c else c
         cat = 'other'
         for group, kws in keywords.items():
             if any(k.lower() in msg.lower() for k in kws):
-                cat = group; break
+                cat = group
+                break
         groups[cat].append(msg[:72])
 
     lines = ['# CHANGELOG', '', f'> 自动生成于 {datetime.now().strftime("%Y-%m-%d %H:%M")}', '']
-    cat_names = {'feat':'🚀 新功能','fix':'🐛 修复','refactor':'🔧 重构','docs':'📖 文档','toolchain':'🛠️ 工具链','other':'📌 其他'}
+    cat_names = {
+        'feat': '🚀 新功能',
+        'fix': '🐛 修复',
+        'refactor': '🔧 重构',
+        'docs': '📖 文档',
+        'toolchain': '🛠️ 工具链',
+        'other': '📌 其他',
+    }
     for cat, name in cat_names.items():
         if groups[cat]:
             lines.append(f'## {name}')
@@ -384,10 +464,11 @@ def cmd_version():
     try:
         r = subprocess.run(['git', 'log', '--oneline'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
         print(f'  📊 提交数: {len(r.stdout.splitlines())}')
-    except: pass
+    except:
+        pass
 
     total = sum(f.stat().st_size for f in CYCLE.glob('*.py') if f.is_file())
-    print(f'  📏 cycle-agent: {total//1024}KB / {len(list(CYCLE.glob("*.py")))} 个文件')
+    print(f'  📏 cycle-agent: {total // 1024}KB / {len(list(CYCLE.glob("*.py")))} 个文件')
 
 
 def cmd_precommit():
@@ -395,13 +476,15 @@ def cmd_precommit():
     hp = MINIS / '.git' / 'hooks' / 'pre-commit'
     hp.parent.mkdir(parents=True, exist_ok=True)
     content = '#!/bin/sh\n# Omni pre-commit hook\n# 只检查语法错误 (E9/F) 和密钥泄露。不检查安全规则 (S) 和风格问题\nCHANGED_PY=$(git diff --cached --name-only --diff-filter=ACM | grep "\\.py$")\nif [ -n "$CHANGED_PY" ] && command -v ruff >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && ruff check --select=E9,F --quiet "$f" || { echo "Syntax error in $f"; exit 1; }\n  done\nfi\nif command -v mypy >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && mypy --no-strict-optional --ignore-missing-imports "$f" 2>/dev/null || true\n  done\nfi\ngit diff --cached | grep -E "(api_key|secret|token|password)" >/dev/null 2>&1 && { echo "Secret leak detected!"; exit 1; }\necho "pre-commit ok"\n'
-    hp.write_text(content, encoding='utf-8'); hp.chmod(0o755)
+    hp.write_text(content, encoding='utf-8')
+    hp.chmod(0o755)
     print(f'  pre-commit hook installed: {hp}')
     print('  runs: ruff + secret scan before each commit')
 
+
 def cmd_hook():
     """Hook 系统管理 (status/install/create/rules)"""
-    args_list = sys.argv[sys.argv.index('hook') + 1:] if 'hook' in sys.argv else []
+    args_list = sys.argv[sys.argv.index('hook') + 1 :] if 'hook' in sys.argv else []
     sub_cmd = args_list[0] if args_list else 'status'
     hook_py = CYCLE / 'hooks' / 'hooks.py'
 
@@ -412,7 +495,9 @@ def cmd_hook():
 
     if sub_cmd == 'install':
         target = args_list[1] if len(args_list) > 1 else 'precommit'
-        r = subprocess.run([sys.executable, str(hook_py), 'install', target], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(
+            [sys.executable, str(hook_py), 'install', target], capture_output=True, text=True, timeout=10
+        )
         print(r.stdout or r.stderr[:200])
         return
 
@@ -455,15 +540,14 @@ def cmd_hook():
     print('  Hook 子命令: status / install / rules / create <name>')
 
 
-
 def cmd_feature():
     """7 阶段特性开发工作流 (基于 Claude Code feature-dev)"""
-    args_list = sys.argv[sys.argv.index('feature') + 1:] if 'feature' in sys.argv else []
+    args_list = sys.argv[sys.argv.index('feature') + 1 :] if 'feature' in sys.argv else []
     requirement = ' '.join(args_list) if args_list else ''
-    
+
     print('📋 特性开发工作流')
     print('')
-    
+
     phases = [
         ('1. 需求理解', '明确要做什么'),
         ('2. 代码探索', '理解现有代码结构'),
@@ -473,11 +557,11 @@ def cmd_feature():
         ('6. 审查', '验证质量和正确性'),
         ('7. 测试', '确保可用'),
     ]
-    
+
     for title, desc in phases:
         print(f'  {title:20s} {desc}')
     print()
-    
+
     if not requirement:
         print('  用法: dev feature <需求描述>')
         print('  例:  dev feature "添加 gen-image --upscale 参数"')
@@ -487,14 +571,16 @@ def cmd_feature():
         print('  2. 设计方案后再写代码')
         print('  3. 实现后审查+测试')
         return
-    
+
     # Phase 1: 生成特性开发计划
     print(f'🎯 需求: {requirement}')
     print()
-    
+
     # 分析变更影响
-    changes = subprocess.run(['git', 'diff', '--stat', 'HEAD~5'], cwd=str(MINIS), capture_output=True, text=True, timeout=10)
-    
+    changes = subprocess.run(
+        ['git', 'diff', '--stat', 'HEAD~5'], cwd=str(MINIS), capture_output=True, text=True, timeout=10
+    )
+
     llm_prompt = f"""You are a senior developer planning a feature implementation.
 
 Feature: {requirement}
@@ -510,15 +596,25 @@ Generate a feature development plan with these sections:
 5. **Verification** - how to test
 
 Keep it concise and actionable. Focus on what files to change and how."""
-    
+
     print('  🤖 LLM 正在分析需求...')
     try:
-        import tempfile, os, json as _json
+        import json as _json
+        import os
+        import tempfile
+
         pl = _json.dumps({'messages': [{'role': 'user', 'content': llm_prompt}]})
-        f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False); f.write(pl); f.close()
-        r = subprocess.run(['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
-                          capture_output=True, text=True, timeout=60)
-        if os.path.exists(f.name): os.unlink(f.name)
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
+        f.write(pl)
+        f.close()
+        r = subprocess.run(
+            ['minis-model-use', 'run', '--model', 'deepseek-v4-flash', '--input', f.name],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if os.path.exists(f.name):
+            os.unlink(f.name)
         if r.returncode == 0:
             d = _json.loads(r.stdout)
             plan = d.get('text', '').strip()
@@ -530,12 +626,13 @@ Keep it concise and actionable. Focus on what files to change and how."""
                     else:
                         print(f'  {line}')
                 print()
-                print(f'  特性开发计划已生成。按 7 阶段推进:')
+                print('  特性开发计划已生成。按 7 阶段推进:')
                 for title, desc in phases:
                     print(f'    {title:20s} {desc}')
                 return
-    except: pass
-    
+    except:
+        pass
+
     print('  LLM 分析失败，手动推进以下阶段:')
     for title, desc in phases:
         print(f'    {title:20s} {desc}')
@@ -582,8 +679,12 @@ def cmd_typecheck():
     files = sorted(CYCLE.glob('*.py'))
     errors = 0
     for f in files:
-        r = subprocess.run(['mypy', '--no-strict-optional', '--ignore-missing-imports', '--follow-imports', 'skip', str(f)],
-                          capture_output=True, text=True, timeout=30)
+        r = subprocess.run(
+            ['mypy', '--no-strict-optional', '--ignore-missing-imports', '--follow-imports', 'skip', str(f)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
         err_lines = [l for l in (r.stdout + r.stderr).splitlines() if 'error:' in l.lower() or ' Error:' in l]
         if err_lines:
             errors += len(err_lines)
@@ -787,7 +888,9 @@ def cmd_check():
         lines = [l for l in out.splitlines() if l.strip()]
         test_lines = [l for l in lines if re.search(r'\d+ tests? in', l) or l in ('OK',) or l.startswith('FAILED')]
         if not test_lines:
-            test_lines = [l for l in reversed(lines) if len(l) < 80 and ('OK' in l or 'FAIL' in l or 'test' in l.lower())]
+            test_lines = [
+                l for l in reversed(lines) if len(l) < 80 and ('OK' in l or 'FAIL' in l or 'test' in l.lower())
+            ]
         result = test_lines[0] if test_lines else '?'
         ok = 'OK' in result or ('FAILED' not in result and r.returncode == 0)
         print(f'  {"✅" if ok else "❌"} 测试: {result}')

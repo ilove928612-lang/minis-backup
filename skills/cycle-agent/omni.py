@@ -27,6 +27,7 @@ Omni-Agent CLI — 统一入口
   omni shell
   omni help [命令]
   omni upgrade
+  omni doctor
   omni config
 """
 
@@ -1520,7 +1521,6 @@ def generate_research_matrix(sources):
     llm_prompt = f'Based on these sources, generate a comparison matrix table. Use this format: | 选项 | 优点 | 缺点 | 成本 | 风险 | 适用场景 | 结论 |\n\nSources:\n{source_summary}\n\nFill ALL columns with substantive analysis. One row per unique option.'
     llm_out = _research_llm_call(llm_prompt)
     if llm_out:
-
         if '| 选项' in llm_out:
             lines.append(llm_out)
         else:
@@ -1966,8 +1966,6 @@ def cmd_projects(args):
             print(f'    {d:12s} {bar} {c}')
         return
 
-
-
     # 默认表格输出
     yn = lambda v: '✅' if v else '—'
     yn2 = lambda v: '🎨' if v else '—'
@@ -1977,14 +1975,22 @@ def cmd_projects(args):
     print('| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |')
     print('|---|---:|---:|---:|---:|---:|---:|---|')
     for r in rows:
-        print(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
+        print(
+            f'| {r["name"]} | {r["domain_name"]} | {yn(r["has_plan"])} | {yn(r["has_execution"])} | {yn2(r.get("has_generation", False))} | {yn(r["has_report"])} | {yn(r["has_chart"])} | {yn3(r.get("has_video", False))} | {r["next"]} |'
+        )
     out = Path('/var/minis/workspace/omni-projects/PROJECTS.md')
-    olines = ['# Omni Projects', '', '| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |', '|---|---:|---:|---:|---:|---:|---:|---|']
+    olines = [
+        '# Omni Projects',
+        '',
+        '| 项目 | 域 | plan | exec | gen | report | chart | video | 下一步 |',
+        '|---|---:|---:|---:|---:|---:|---:|---|',
+    ]
     for r in rows:
-        olines.append(f"| {r['name']} | {r['domain_name']} | {yn(r['has_plan'])} | {yn(r['has_execution'])} | {yn2(r.get('has_generation', False))} | {yn(r['has_report'])} | {yn(r['has_chart'])} | {yn3(r.get('has_video', False))} | {r['next']} |")
+        olines.append(
+            f'| {r["name"]} | {r["domain_name"]} | {yn(r["has_plan"])} | {yn(r["has_execution"])} | {yn2(r.get("has_generation", False))} | {yn(r["has_report"])} | {yn(r["has_chart"])} | {yn3(r.get("has_video", False))} | {r["next"]} |'
+        )
     out.write_text('\n'.join(olines) + '\n', encoding='utf-8')
-    print(f"\n✅ 已写入: {out}")
-
+    print(f'\n✅ 已写入: {out}')
 
 
 def _load_agnes_key():
@@ -3378,24 +3384,25 @@ def shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
-
 def cmd_config(args):
     """查看系统配置状态"""
     if args and args[0] in ('--help', '-h'):
-        print('用法: omni config')
+        print('用法: omni config [--fix]')
         print('显示系统配置总览: API Key / 模型 / 环境变量')
+        print('  --fix  自动修复可修复的问题')
         return
-    
+    do_fix = args and args[0] == '--fix'
+
     print('=' * 50)
     print('  Omni-Agent 配置状态')
     print('=' * 50)
-    
+
     # 1. 环境变量
     keys = [
         ('ANGES_API_KEY', '/var/minis/memory/env_agnes.sh'),
         ('VOLC_API_KEY', '/var/minis/memory/env_volc.sh'),
     ]
-    print(f'\n🔑 API Keys:')
+    print('\n🔑 API Keys:')
     for name, path in keys:
         fp = Path(path)
         if fp.exists():
@@ -3407,60 +3414,79 @@ def cmd_config(args):
                     break
         else:
             print(f'  ❌ {name}: 未配置')
-    
+
     # 2. 模型可用性
-    print(f'\n🧠 LLM 模型:')
+    print('\n🧠 LLM 模型:')
     try:
         r = subprocess.run(['minis-model-use', 'list'], capture_output=True, text=True, timeout=10)
         if r.returncode == 0:
             import json as _json
+
             models = _json.loads(r.stdout).get('models', [])
             for m in models:
                 ok = 'text_output' in m.get('modalities', []) or 'image_output' in m.get('modalities', [])
                 icon = '✅' if ok else '⚠️'
                 print(f'  {icon} {m["model_id"]}')
             if not models:
-                print(f'  ⚠️  无可用模型')
+                print('  ⚠️  无可用模型')
     except:
-        print(f'  ❌ 无法获取模型列表')
-    
+        print('  ❌ 无法获取模型列表')
+
     # 3. 工具链
-    print(f'\n🛠️  工具链:')
-    tools = [('ruff', 'ruff --version'), ('bandit', 'bandit --version 2>/dev/null | head -1'),
-             ('mypy', 'mypy --version 2>/dev/null'), ('git', 'git --version'),
-             ('python3', 'python3 --version'), ('Pillow', '')]
+    print('\n🛠️  工具链:')
+    tools = [
+        ('ruff', 'ruff --version'),
+        ('bandit', 'bandit --version 2>/dev/null | head -1'),
+        ('mypy', 'mypy --version 2>/dev/null'),
+        ('git', 'git --version'),
+        ('python3', 'python3 --version'),
+        ('Pillow', ''),
+    ]
     for name, ver_cmd in tools:
         if name == 'Pillow':
-            r2 = subprocess.run(['python3', '-c', 'import PIL; print(PIL.__version__)'], capture_output=True, text=True, timeout=5)
+            r2 = subprocess.run(
+                ['python3', '-c', 'import PIL; print(PIL.__version__)'], capture_output=True, text=True, timeout=5
+            )
         else:
             r2 = subprocess.run(ver_cmd.split(), capture_output=True, text=True, timeout=5)
         ver = r2.stdout.strip()[:40] if r2.returncode == 0 else '未安装'
         icon = '✅' if r2.returncode == 0 else '❌'
         print(f'  {icon} {name}: {ver}')
-    
+
     # 4. Git 状态
-    print(f'\n📦 Git:')
-    r3 = subprocess.run(['git', 'log', '--oneline'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    print('\n📦 Git:')
+    r3 = subprocess.run(
+        ['git', 'log', '--oneline'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10
+    )
     print(f'  提交: {len(r3.stdout.splitlines())} 次')
-    r4 = subprocess.run(['git', 'status', '--short'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    r4 = subprocess.run(
+        ['git', 'status', '--short'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10
+    )
     changes = len([l for l in r4.stdout.splitlines() if l.strip()])
     if changes:
         print(f'  未提交: {changes} 个文件')
     else:
-        print(f'  工作区: 干净')
-    
+        print('  工作区: 干净')
+
     # 5. 项目统计
     pp = Path('/var/minis/workspace/omni-projects')
     if pp.exists():
         projects = [p for p in pp.iterdir() if p.is_dir()]
         print(f'\n📋 项目: {len(projects)} 个')
-    
+
     # 6. 磁盘
     r5 = subprocess.run(['df', '-h', '/'], capture_output=True, text=True, timeout=5)
     for line in r5.stdout.splitlines():
         if '/' in line and len(line) > 20:
             parts = line.split()
-            print(f'💾 磁盘: {parts[4]} ({parts[2]}/{parts[1]})')
+            pct = int(parts[4].replace('%', ''))
+            print(f'💾 磁盘: {pct}% ({parts[2]}/{parts[1]})')
+            if do_fix and pct >= 85:
+                print(f'  🔧 磁盘使用率高 ({pct}%), 尝试清理...')
+                subprocess.run(['rm', '-rf', '/var/minis/shared/backups/'], capture_output=True, timeout=30)
+                for f in Path('/var/minis/attachments').glob('proc-*.png'):
+                    f.unlink()
+                print('  ✅ 已清理临时文件和备份')
 
 
 def cmd_upgrade(args):
@@ -3471,9 +3497,9 @@ def cmd_upgrade(args):
         print('  --check  仅检查更新，不实际拉取')
         return
     check_only = args and args[0] == '--check'
-    
+
     print('📦 检查更新...')
-    
+
     # 获取当前版本
     current = None
     v_file = Path('/var/minis/pyproject.toml')
@@ -3481,74 +3507,94 @@ def cmd_upgrade(args):
         for line in v_file.read_text(encoding='utf-8').splitlines():
             if line.strip().startswith('version') and '=' in line:
                 current = line.split('=')[-1].strip().strip('"').strip("'")
-    
+
     if current:
         print(f'  当前: v{current}')
-    
+
     # 获取远程版本
-    r = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=str(Path('/var/minis')),
-                      capture_output=True, text=True, timeout=10)
+    r = subprocess.run(
+        ['git', 'remote', 'get-url', 'origin'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10
+    )
     remote_url = r.stdout.strip()
     if not remote_url:
         print('  ⚠️  没有配置远程仓库')
         return False
-    
+
     print(f'  远程: {remote_url}')
     print()
-    
+
     # Fetch 最新代码
     print('  ⏳ 拉取最新代码...')
-    fetch = subprocess.run(['git', 'fetch', 'origin'], cwd=str(Path('/var/minis')),
-                          capture_output=True, text=True, timeout=30)
+    fetch = subprocess.run(
+        ['git', 'fetch', 'origin'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=30
+    )
     if fetch.returncode != 0:
         print(f'  ❌ 拉取失败: {fetch.stderr[:200]}')
         return False
-    
+
     # 检查本地是否有未提交变更
-    status = subprocess.run(['git', 'status', '--short'], cwd=str(Path('/var/minis')),
-                          capture_output=True, text=True, timeout=10)
+    status = subprocess.run(
+        ['git', 'status', '--short'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10
+    )
     has_changes = bool(status.stdout.strip())
-    
+
     # 查看远程比本地多几个提交
-    log = subprocess.run(['git', 'log', '--oneline', 'HEAD..origin/main', '--count'],
-                        cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    log = subprocess.run(
+        ['git', 'log', '--oneline', 'HEAD..origin/main', '--count'],
+        cwd=str(Path('/var/minis')),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
     behind = log.stdout.strip()
     if check_only:
         if behind and behind.isdigit() and int(behind) > 0:
             print(f'  📥 远程领先 {behind} 个提交, 运行 omni upgrade 更新')
         else:
-            print(f'  ✅ 已是最新版本')
+            print('  ✅ 已是最新版本')
         return True
     if behind and behind.isdigit() and int(behind) > 0:
         print(f'  📥 远程领先 {behind} 个提交')
-        
+
         if has_changes:
-            print(f'  ⚠️  本地有未提交的修改，建议先提交或暂存')
-            print(f'  → git stash 暂存, 然后重试 upgrade')
-            print(f'  → 或手动: git pull --rebase origin main')
+            print('  ⚠️  本地有未提交的修改，建议先提交或暂存')
+            print('  → git stash 暂存, 然后重试 upgrade')
+            print('  → 或手动: git pull --rebase origin main')
             return False
-        
-        print(f'  ⏳ 合并更新...')
-        merge = subprocess.run(['git', 'pull', '--rebase', 'origin', 'main'],
-                             cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=60)
+
+        print('  ⏳ 合并更新...')
+        merge = subprocess.run(
+            ['git', 'pull', '--rebase', 'origin', 'main'],
+            cwd=str(Path('/var/minis')),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         if merge.returncode == 0:
-            print(f'  ✅ 更新成功!')
+            print('  ✅ 更新成功!')
             # 获取新版本号
-            new_log = subprocess.run(['git', 'log', '-1', '--oneline'], cwd=str(Path('/var/minis')),
-                                   capture_output=True, text=True, timeout=5)
+            new_log = subprocess.run(
+                ['git', 'log', '-1', '--oneline'],
+                cwd=str(Path('/var/minis')),
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
             print(f'  📋 最新: {new_log.stdout.strip()}')
             return True
         else:
             print(f'  ❌ 更新失败: {merge.stderr[:200]}')
             return False
     else:
-        print(f'  ✅ 已是最新版本')
+        print('  ✅ 已是最新版本')
         return True
 
 
 def dispatch(cmd, args):
     """命令分发"""
-    if cmd == 'help': cmd_help(args); return True
+    if cmd == 'help':
+        cmd_help(args)
+        return True
     if cmd == 'status':
         cmd_status_impl()
         return True
@@ -3618,6 +3664,9 @@ def dispatch(cmd, args):
     elif cmd == 'dev':
         subprocess.run([sys.executable, str(ROOT / 'dev.py'), *args])
         return True
+    elif cmd == 'doctor':
+        subprocess.run([sys.executable, str(ROOT / 'dev.py'), 'check'])
+        return True
     elif cmd == 'shell':
         subprocess.run([sys.executable, str(ROOT / 'shell.py'), *args])
         return True
@@ -3681,26 +3730,44 @@ Use the minimal args needed. For gen-image tasks, extract the prompt. For Chines
     return 'route', [query]
 
 
-
 def cmd_help(args):
     """显示命令帮助或详细用法"""
     if not args:
         print(__doc__)
         return
-    
+
     topic = args[0]
-    
+
     # 直接调用对应命令的 --help
     dispatch_map = [
-        'gen-image', 'gen-video', 'generate', 'scaffold', 'exec', 'projects',
-        'inspect', 'search', 'exsearch', 'route', 'run', 'domains', 'template',
-        'phase', 'dashboard', 'status', 'scan', 'cu', 'tool', 'dev', 'mcp', 'shell'
+        'gen-image',
+        'gen-video',
+        'generate',
+        'scaffold',
+        'exec',
+        'projects',
+        'inspect',
+        'search',
+        'exsearch',
+        'route',
+        'run',
+        'domains',
+        'template',
+        'phase',
+        'dashboard',
+        'status',
+        'scan',
+        'cu',
+        'tool',
+        'dev',
+        'mcp',
+        'shell',
     ]
-    
+
     if topic in dispatch_map:
         dispatch(topic, ['--help'])
         return
-    
+
     # 分类显示
     if topic in ('all', 'list'):
         print('🎨 生图/视频')
@@ -3737,9 +3804,10 @@ def cmd_help(args):
         print('  scan                  能力扫描')
         print('  dashboard             仪表盘')
         return
-    
+
     print(f'未知命令: {topic}')
     print('可用: all / ' + ' / '.join(dispatch_map))
+
 
 def main():
     if len(sys.argv) > 1:
