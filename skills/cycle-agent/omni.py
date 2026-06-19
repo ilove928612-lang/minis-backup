@@ -3379,7 +3379,13 @@ def shell_quote(s):
 
 def cmd_upgrade(args):
     """从 GitHub 拉取最新版本"""
-    import json as _json
+    if args and args[0] in ('--help', '-h'):
+        print('用法: omni upgrade [--check]')
+        print('从 GitHub 拉取最新版本并合并。')
+        print('  --check  仅检查更新，不实际拉取')
+        return
+    check_only = args and args[0] == '--check'
+    
     print('📦 检查更新...')
     
     # 获取当前版本
@@ -3421,6 +3427,12 @@ def cmd_upgrade(args):
     log = subprocess.run(['git', 'log', '--oneline', 'HEAD..origin/main', '--count'],
                         cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
     behind = log.stdout.strip()
+    if check_only:
+        if behind and behind.isdigit() and int(behind) > 0:
+            print(f'  📥 远程领先 {behind} 个提交, 运行 omni upgrade 更新')
+        else:
+            print(f'  ✅ 已是最新版本')
+        return True
     if behind and behind.isdigit() and int(behind) > 0:
         print(f'  📥 远程领先 {behind} 个提交')
         
@@ -3509,7 +3521,8 @@ def dispatch(cmd, args):
         subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
         return True
     elif cmd == 'upgrade':
-        return cmd_upgrade(args)
+        cmd_upgrade(args)
+        return True
     elif cmd == 'tool':
         subprocess.run([sys.executable, str(ROOT / 'tool.py'), *args])
         return True
