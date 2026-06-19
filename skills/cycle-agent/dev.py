@@ -153,8 +153,9 @@ def cmd_stats():
         name = s.name
         has_git = ' (独立仓库)' if name in git_repos else ''
         try:
+            size = sum(f.stat().st_size for f in s.rglob('*') if f.is_file()) // 1024 // 1024
             files = len(list(s.rglob('*')))
-            print(f'    {name:35s} {files:4d} 个文件{has_git}')
+            print(f'    {name:35s} {files:4d} 个文件 ({size}MB){has_git}')
         except:
             print(f'    {name:35s}')
     if len(skills) > 12:
@@ -170,6 +171,13 @@ def cmd_stats():
                     print(f'\n  磁盘: {parts[4]} 已用 ({parts[2]}/{parts[1]})')
     except:
         pass
+
+    # 关键目录大小
+    for d in ['/var/minis/attachments', '/var/minis/workspace', '/var/minis/shared/backups']:
+        dp = Path(d)
+        if dp.exists():
+            sz = sum(f.stat().st_size for f in dp.rglob('*') if f.is_file()) // 1024 // 1024
+            print(f'  {d.split("/")[-1]:15s} {sz}MB')
 
 
 def cmd_test():
