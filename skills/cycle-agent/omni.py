@@ -27,6 +27,7 @@ Omni-Agent CLI — 统一入口
   omni shell
   omni help [命令]
   omni upgrade
+  omni config
 """
 
 import html
@@ -3377,6 +3378,91 @@ def shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
+
+def cmd_config(args):
+    """查看系统配置状态"""
+    if args and args[0] in ('--help', '-h'):
+        print('用法: omni config')
+        print('显示系统配置总览: API Key / 模型 / 环境变量')
+        return
+    
+    print('=' * 50)
+    print('  Omni-Agent 配置状态')
+    print('=' * 50)
+    
+    # 1. 环境变量
+    keys = [
+        ('ANGES_API_KEY', '/var/minis/memory/env_agnes.sh'),
+        ('VOLC_API_KEY', '/var/minis/memory/env_volc.sh'),
+    ]
+    print(f'\n🔑 API Keys:')
+    for name, path in keys:
+        fp = Path(path)
+        if fp.exists():
+            for line in fp.read_text(encoding='utf-8').splitlines():
+                if 'export' in line and name in line:
+                    val = line.split('=', 1)[-1].strip().strip("'").strip('"')
+                    masked = val[:8] + '*' * (len(val) - 12) + val[-4:] if len(val) > 16 else '***'
+                    print(f'  ✅ {name}: {masked}')
+                    break
+        else:
+            print(f'  ❌ {name}: 未配置')
+    
+    # 2. 模型可用性
+    print(f'\n🧠 LLM 模型:')
+    try:
+        r = subprocess.run(['minis-model-use', 'list'], capture_output=True, text=True, timeout=10)
+        if r.returncode == 0:
+            import json as _json
+            models = _json.loads(r.stdout).get('models', [])
+            for m in models:
+                ok = 'text_output' in m.get('modalities', []) or 'image_output' in m.get('modalities', [])
+                icon = '✅' if ok else '⚠️'
+                print(f'  {icon} {m["model_id"]}')
+            if not models:
+                print(f'  ⚠️  无可用模型')
+    except:
+        print(f'  ❌ 无法获取模型列表')
+    
+    # 3. 工具链
+    print(f'\n🛠️  工具链:')
+    tools = [('ruff', 'ruff --version'), ('bandit', 'bandit --version 2>/dev/null | head -1'),
+             ('mypy', 'mypy --version 2>/dev/null'), ('git', 'git --version'),
+             ('python3', 'python3 --version'), ('Pillow', '')]
+    for name, ver_cmd in tools:
+        if name == 'Pillow':
+            r2 = subprocess.run(['python3', '-c', 'import PIL; print(PIL.__version__)'], capture_output=True, text=True, timeout=5)
+        else:
+            r2 = subprocess.run(ver_cmd.split(), capture_output=True, text=True, timeout=5)
+        ver = r2.stdout.strip()[:40] if r2.returncode == 0 else '未安装'
+        icon = '✅' if r2.returncode == 0 else '❌'
+        print(f'  {icon} {name}: {ver}')
+    
+    # 4. Git 状态
+    print(f'\n📦 Git:')
+    r3 = subprocess.run(['git', 'log', '--oneline'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    print(f'  提交: {len(r3.stdout.splitlines())} 次')
+    r4 = subprocess.run(['git', 'status', '--short'], cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    changes = len([l for l in r4.stdout.splitlines() if l.strip()])
+    if changes:
+        print(f'  未提交: {changes} 个文件')
+    else:
+        print(f'  工作区: 干净')
+    
+    # 5. 项目统计
+    pp = Path('/var/minis/workspace/omni-projects')
+    if pp.exists():
+        projects = [p for p in pp.iterdir() if p.is_dir()]
+        print(f'\n📋 项目: {len(projects)} 个')
+    
+    # 6. 磁盘
+    r5 = subprocess.run(['df', '-h', '/'], capture_output=True, text=True, timeout=5)
+    for line in r5.stdout.splitlines():
+        if '/' in line and len(line) > 20:
+            parts = line.split()
+            print(f'💾 磁盘: {parts[4]} ({parts[2]}/{parts[1]})')
+
+
 def cmd_upgrade(args):
     """从 GitHub 拉取最新版本"""
     if args and args[0] in ('--help', '-h'):
@@ -3519,6 +3605,9 @@ def dispatch(cmd, args):
         return True
     elif cmd == 'mcp':
         subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
+        return True
+    elif cmd == 'config':
+        cmd_config(args)
         return True
     elif cmd == 'upgrade':
         cmd_upgrade(args)
