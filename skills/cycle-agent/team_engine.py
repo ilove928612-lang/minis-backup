@@ -15,7 +15,7 @@ Team Engine v3 — 自动化多维审核引擎
   - 审计报告精确到 file:line
 """
 
-import subprocess, sys, json, os, time, random, re, threading
+import subprocess, sys, json, os, time, random, re, threading, shutil
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -108,9 +108,14 @@ def load_task(task_id):
 def list_tasks(status=''):
     tasks = []
     for p in sorted(TASKS_DIR.glob('*.json')):
-        t = Task(**json.loads(p.read_text()))
-        if not status or t.status == status:
-            tasks.append(t)
+        try:
+            raw = p.read_text()
+            if not raw.strip(): continue
+            t = Task(**json.loads(raw))
+            if not status or t.status == status:
+                tasks.append(t)
+        except (json.JSONDecodeError, KeyError, TypeError):
+            continue
     return tasks
 
 def create_task(title, description):
@@ -121,22 +126,337 @@ def create_task(title, description):
     return task
 
 # ══════════════════════════════════════════════════════════
-# LLM
+# LLM — 文本对话（无工具）
 # ══════════════════════════════════════════════════════════
 
 def llm(prompt, system='', model=_MODEL):
+    """调用 LLM 返回文本。"""
+    resp = _llm_request({'role': 'user', 'content': prompt}, system, model)
+    if isinstance(resp, dict):
+        return resp.get('text', '') or ''
+    return str(resp)
+
+def _llm_request(user_msg, system='', model=_MODEL, tools=None, max_tokens=4096):
+    """底层 LLM 请求，支持 tools。返回原始 JSON。"""
     msgs = []
     if system: msgs.append({'role': 'system', 'content': system})
-    msgs.append({'role': 'user', 'content': prompt})
-    req = json.dumps({'model': model, 'messages': msgs, 'temperature': 0.15, 'max_tokens': 4096})
+    msgs.append(user_msg)
+    req_data = {'model': model, 'messages': msgs, 'temperature': 0.15, 'max_tokens': max_tokens}
+    if tools:
+        req_data['tools'] = tools
+    
     for m in [model, 'deepseek-v4-flash']:
         try:
-            r = subprocess.run(['minis-model-use', 'run', '--model', m],
-                              input=req.encode(), capture_output=True, text=True, timeout=120)
-            out = r.stdout.strip()
-            if out and len(out) > 10: return out
-        except: time.sleep(1)
-    return 'LLM_ERROR'
+            req_data['model'] = m
+            tf = Path(f'/tmp/llm_req_{int(time.time()*1000000)}_{random.randint(0,99999)}.json')
+            tf.write_text(json.dumps(req_data))
+            r = subprocess.run(['minis-model-use', 'run', '--model', m, '--input', str(tf)],
+                              capture_output=True, text=True, timeout=120)
+            tf.unlink(missing_ok=True)
+            if r.returncode == 0 and r.stdout.strip():
+                return json.loads(r.stdout)
+        except:
+            try: tf.unlink(missing_ok=True)
+            except: pass
+            time.sleep(1)
+    return {'text': 'LLM_ERROR'}
+
+# ══════════════════════════════════════════════════════════
+# Worker 工具定义 (OpenAI function calling 格式)
+# ══════════════════════════════════════════════════════════
+
+WORKER_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "bash",
+            "description": "执行 shell 命令。cd 跨命令持久化。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "要执行的命令"}
+                },
+                "required": ["command"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "读取文件内容",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "文件路径，相对于项目目录或绝对路径"}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "写入/覆盖文件",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"}
+                },
+                "required": ["path", "content"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "精确替换文件中的文本（只替换第一个匹配）",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "old_text": {"type": "string"},
+                    "new_text": {"type": "string"}
+                },
+                "required": ["path", "old_text", "new_text"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "glob",
+            "description": "按 glob 模式查找文件",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "glob 模式，如 **/*.py"}
+                },
+                "required": ["pattern"]
+            }
+        }
+    },
+]
+
+def _worker_execute_tool(name, args):
+    """Worker 执行工具并返回结果字符串"""
+    try:
+        if name == 'bash':
+            cmd = args.get('command', '')
+            r = subprocess.run(cmd, shell=True, cwd=str(CYCLE),
+                              capture_output=True, text=True, timeout=120)
+            out = (r.stdout + r.stderr).strip()
+            return out[:50000] if out else '(no output)'
+        elif name == 'read_file':
+            p = Path(args['path'])
+            if not p.is_absolute(): p = CYCLE / p
+            return p.read_text()[:50000]
+        elif name == 'write_file':
+            p = Path(args['path'])
+            if not p.is_absolute(): p = CYCLE / p
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(args['content'])
+            return f'Wrote {len(args["content"])} bytes'
+        elif name == 'edit_file':
+            p = Path(args['path'])
+            if not p.is_absolute(): p = CYCLE / p
+            text = p.read_text()
+            if args['old_text'] not in text:
+                return 'Error: text not found'
+            p.write_text(text.replace(args['old_text'], args['new_text'], 1))
+            return f'Edited {args["path"]}'
+        elif name == 'glob':
+            import glob as g
+            results = [m for m in g.glob(args['pattern'], root_dir=str(CYCLE))]
+            return '\n'.join(results) if results else '(no matches)'
+    except Exception as e:
+        return f'Error: {e}'
+    return 'Error: unknown tool'
+
+# ══════════════════════════════════════════════════════════
+# Worker 核心循环（带真实工具调用）
+# ══════════════════════════════════════════════════════════
+
+def _parse_tool_calls(text):
+    """从 LLM 文本响应中解析工具调用（支持 XML 和 JSON 格式）"""
+    calls = []
+    
+    # 格式1: XML <tool_call> 格式（ark-code-latest）
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(f'<root>{text}</root>')
+        for tc in root.findall('tool_call'):
+            name_el = tc.find('name')
+            args_el = tc.find('arguments')
+            if name_el is not None and args_el is not None:
+                name = name_el.text.strip() if name_el.text else ''
+                try:
+                    args = json.loads(args_el.text.strip()) if args_el.text else {}
+                except:
+                    args = {}
+                # 统一参数名: cmd -> command
+                if 'cmd' in args and 'command' not in args:
+                    args['command'] = args.pop('cmd')
+                calls.append({'name': name, 'arguments': args})
+    except:
+        pass
+    
+    # 格式2: 标准 OpenAI JSON tool_calls
+    try:
+        resp = json.loads(text) if text.startswith('{') else None
+        if resp:
+            for tc in resp.get('choices', [{}])[0].get('message', {}).get('tool_calls', []):
+                func = tc.get('function', {})
+                name = func.get('name', '')
+                try:
+                    args = json.loads(func.get('arguments', '{}'))
+                except:
+                    args = {}
+                calls.append({'name': name, 'arguments': args})
+    except:
+        pass
+    
+    # 格式3: 响应 JSON 中有 tool_calls 字段
+    if isinstance(text, dict) and text.get('tool_calls'):
+        for tc in text['tool_calls']:
+            func = tc.get('function', tc)
+            name = func.get('name', '')
+            try:
+                args = json.loads(func.get('arguments', '{}')) if isinstance(func.get('arguments'), str) else func.get('arguments', {})
+            except:
+                args = {}
+            calls.append({'name': name, 'arguments': args})
+    
+    return calls
+
+def worker_agent_turn(worker_name, system, messages, max_turns=30):
+    """Worker 工具循环 — 支持 XML 和 JSON tool_call 格式"""
+    for turn in range(max_turns):
+        user_msg = messages[-1] if isinstance(messages[-1], dict) else {'role': 'user', 'content': str(messages[-1])}
+        resp = _llm_request(user_msg, system, tools=WORKER_TOOLS, max_tokens=8192)
+        
+        if not resp:
+            return 'LLM_ERROR: no response'
+        
+        text = resp.get('text', '')
+        
+        # 从响应中解析工具调用
+        tool_calls = _parse_tool_calls(text)
+        # 也检查标准的 tool_calls 字段
+        if not tool_calls and resp.get('tool_calls'):
+            tool_calls = _parse_tool_calls(resp)
+        
+        if not tool_calls:
+            # 没有工具调用 → LLM 返回了文本回答
+            return text
+        
+        # 执行每个工具
+        for tc in tool_calls:
+            name = tc.get('name', '')
+            args = tc.get('arguments', {})
+            if not name:
+                continue
+            result = _worker_execute_tool(name, args)
+            brief = json.dumps(args)[:80]
+            print(f'  [{worker_name}] 🔧 {name}({brief})')
+            
+            messages.append({
+                'role': 'assistant',
+                'content': None,
+                'tool_calls': [{'id': f'call_{turn}_{name}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]
+            })
+            messages.append({
+                'role': 'tool',
+                'tool_call_id': f'call_{turn}_{name}',
+                'content': result[:5000]
+            })
+        
+        # 聚合消息，准备下一轮
+        combined = []
+        for m in messages[-20:]:
+            role = m.get('role', '')
+            content = m.get('content', '')
+            tc_list = m.get('tool_calls', [])
+            if role == 'assistant' and tc_list:
+                combined.append(f'[调用了: {tc_list[0].get("function",{}).get("name","?")}]')
+            elif role == 'tool':
+                combined.append(f'[结果: {str(content)[:200]}]')
+            elif content:
+                combined.append(str(content))
+        
+        next_prompt = '\n'.join(combined[-10:])
+        messages.append({'role': 'user', 'content': next_prompt + '\n\n继续工作。如果完成了就回答"完成"并附上结果摘要。'})
+    
+    return 'Worker reached max turns'
+
+# ── Worker 线程 ──────────────────────────────────────────
+
+_worker_current_cwd = {}  # per-worker cd persistence
+
+def worker_loop(worker_name, role_desc):
+    """Worker 线程 — 真正的工具循环"""
+    system = f"你是 {worker_name}，角色: {role_desc}\n项目目录: {CYCLE}\n\n工作流程:\n1. 认领任务后，读取任务描述，理解需求\n2. 使用 bash/read_file 等工具查看当前代码\n3. 使用 write_file/edit_file 修改代码\n4. 完成后自查: bash('ruff check dev.py') 和 bash('python3 -m unittest discover -s tests -q')\n5. 自查通过后说\"完成\"并提交\n\n规则:\n- 每次只改需要的文件\n- 修改后必须自查\n- 发现问题自己修\n- 被退回后根据反馈修复"
+    
+    messages = []
+    task_context = ''
+    
+    for cycle in range(50):
+        # 检查收件箱
+        inbox = BUS.read_inbox(worker_name)
+        for msg in inbox:
+            content = msg.get('content', '')
+            msg_type = msg.get('msg_type', '')
+            if msg_type == 'audit_result':
+                messages.append({'role': 'user', 'content': f'[审查反馈] {content}'})
+            elif msg_type == 'command':
+                messages.append({'role': 'user', 'content': f'[指令] {content}'})
+            elif msg_type == 'submission':
+                pass
+            else:
+                messages.append({'role': 'user', 'content': f'[消息] {content}'})
+        
+        # 检查当前任务
+        my_tasks = [t for t in list_tasks('in_progress') if t.assigned_to == worker_name]
+        current = my_tasks[0] if my_tasks else None
+        
+        if current:
+            if not task_context or task_context != current.id:
+                task_context = current.id
+                messages = [{'role': 'user', 'content': f'新任务: {current.title}\n描述: {current.description}\n\n请开始工作。先用 bash 查看项目状态，然后修改代码，最后自查提交。'}]
+            
+            result = worker_agent_turn(worker_name, system, messages)
+            
+            if '完成' in result or '提交' in result:
+                current.result_summary = result[:500]
+                current.updated_at = datetime.now().isoformat()
+                BUS.send(worker_name, 'orchestrator',
+                         f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
+                current.status = 'review'
+                save_task(current)
+                print(f'  [{worker_name}] 📤 提交审查: {current.title}')
+                task_context = ''
+                messages = []
+        else:
+            # 认领新任务
+            pending = list_tasks('pending')
+            rework = list_tasks('rework')
+            claimable = pending + rework
+            if claimable:
+                t = claimable[0]
+                t.status = 'in_progress'
+                t.assigned_to = worker_name
+                t.updated_at = datetime.now().isoformat()
+                save_task(t)
+                BUS.send(worker_name, 'orchestrator', f'认领 {t.id}: {t.title}', 'progress', t.id)
+                task_context = ''
+                messages = []
+                print(f'  [{worker_name}] ✅ 认领: {t.title}')
+            else:
+                time.sleep(2)
+        time.sleep(1)
 
 # ══════════════════════════════════════════════════════════
 # ══════════════════════════════════════════════════════════
@@ -419,7 +739,7 @@ def audit_technical() -> dict:
     if not tests_pass: score -= 30
     score = max(0, score)
     
-    return {'score': score, 'issues': issues, 'tests': test_summary, 'ruff_count': ruff_issues}
+    return {'score': score, 'issues': issues, 'tests': test_summary, 'tests_pass': tests_pass, 'ruff_count': ruff_issues}
 
 # ── 综合审计 ─────────────────────────────────────────────
 
@@ -572,14 +892,35 @@ def orchestrator_loop(goal, max_rounds=20):
     
     # Phase 1: 规划
     print('\n  ── Phase 1: 任务规划 ──')
-    plan_prompt = f"""目标: {goal}
+    
+    # 先扫描项目结构，给规划提供上下文
+    project_files = []
+    for f in sorted(CYCLE.glob('*.py')):
+        if f.name != '__init__.py':
+            sz = f.stat().st_size
+            project_files.append(f'{f.name} ({sz}B)')
+    file_context = '\n'.join(project_files[:15])
+    
+    plan_prompt = f"""你是技术主管。根据目标拆解子任务。
 
-请将目标拆解为 2-4 个子任务。每个含 title 和 description。输出 JSON:
+目标: {goal}
+
+项目文件:
+{file_context}
+
+输出 JSON 格式的任务规划，每任务包含 title 和 description。
+description 要写清楚改什么文件、做什么改动。
+
 ```json
-[{{"title": "...", "description": "..."}}]
+[
+  {{"title": "子任务1标题", "description": "具体做什么，改什么文件"}},
+  {{"title": "子任务2标题", "description": "具体做什么，改什么文件"}}
+]
 ```
-"""
-    plan_resp = llm(plan_prompt, '技术主管。JSON输出。')
+
+只输出 JSON，不要其他文字。"""
+    
+    plan_resp = llm(plan_prompt, '你是一个技术主管。只输出 JSON 数组，不要其他任何内容。')
     print(f'  [规划] 📋 {plan_resp[:500]}')
     
     tasks = []
@@ -590,7 +931,9 @@ def orchestrator_loop(goal, max_rounds=20):
             s = plan_resp.find('[')
             e = plan_resp.rfind(']') + 1
             if s >= 0 and e > s: tasks = json.loads(plan_resp[s:e])
-    except: tasks = [{'title': goal, 'description': goal}]
+    except: 
+        print(f'  [规划] ⚠️ LLM 返回格式异常，使用默认任务')
+        tasks = [{'title': goal[:60], 'description': goal}]
     
     task_objs = []
     for t in tasks:
@@ -739,7 +1082,17 @@ def orchestrator_loop(goal, max_rounds=20):
 # ══════════════════════════════════════════════════════════
 
 def start_team(goal):
-    print(f'\n  启动团队...')
+    # 清理上次运行的残留数据
+    if TEAM_DIR.exists():
+        shutil.rmtree(str(TEAM_DIR))
+    time.sleep(0.5)
+    TEAM_DIR.mkdir(parents=True, exist_ok=True)
+    TASKS_DIR.mkdir(exist_ok=True)
+    MAILBOX_DIR.mkdir(exist_ok=True)
+    REPORTS_DIR.mkdir(exist_ok=True)
+    AUDIT_DIR.mkdir(exist_ok=True)
+    
+    print(f'\n  清理完成，启动团队...')
     workers = [('coder-a', '编码工程师'), ('coder-b', '重构工程师')]
     threads = []
     for name, role in workers:
