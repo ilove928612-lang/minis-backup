@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PostToolUse handler: log execution results"""
+
 import os
 import sys
 

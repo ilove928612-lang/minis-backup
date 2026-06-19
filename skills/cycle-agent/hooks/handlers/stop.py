@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Stop handler: cleanup on agent stop"""
+
 import os
 import sys
 

@@ -1150,8 +1150,7 @@ if __name__ == '__main__':
                 args_dict = json.loads(sys.argv[3])
             except json.JSONDecodeError:
                 args_dict = {'prompt': ' '.join(sys.argv[3:])}
-        req = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-               'params': {'name': tool_name, 'arguments': args_dict}}
+        req = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': tool_name, 'arguments': args_dict}}
         resp = handle_mcp_request(req)
         if resp:
             if resp.get('error'):
@@ -1172,7 +1171,7 @@ if __name__ == '__main__':
             tools = resp.get('result', {}).get('tools', [])
             print(f'可用 MCP 工具 ({len(tools)} 个):')
             for t in tools:
-                print(f'  {t["name"]:25s} {t.get("description","")[:70]}')
+                print(f'  {t["name"]:25s} {t.get("description", "")[:70]}')
     elif '--help' in sys.argv or '-h' in sys.argv:
         print(__doc__.strip())
         print()

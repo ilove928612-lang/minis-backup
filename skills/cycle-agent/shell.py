@@ -19,30 +19,130 @@ HISTFILE.parent.mkdir(parents=True, exist_ok=True)
 
 # ── 补全索引 ──────────────────────────────────────────────────
 
-COMMANDS = ['status','scan','search','route','run','phase','dashboard','inspect',
-            'domains','template','scaffold','exec','projects','generate',
-            'gen-image','gen-video','exsearch','cu','mcp','tool','dev','shell','help']
+COMMANDS = [
+    'status',
+    'scan',
+    'search',
+    'route',
+    'run',
+    'phase',
+    'dashboard',
+    'inspect',
+    'domains',
+    'template',
+    'scaffold',
+    'exec',
+    'projects',
+    'generate',
+    'gen-image',
+    'gen-video',
+    'exsearch',
+    'cu',
+    'mcp',
+    'tool',
+    'dev',
+    'shell',
+    'help',
+]
 
-DEV_CMDS = ['hook','feature','format','lint','safety','typecheck','commit','commit-push',
-            'pr','changelog','version','review','precommit','stats','test','clean',
-            'info','find','check','setup']
+DEV_CMDS = [
+    'hook',
+    'feature',
+    'format',
+    'lint',
+    'safety',
+    'typecheck',
+    'commit',
+    'commit-push',
+    'pr',
+    'changelog',
+    'version',
+    'review',
+    'precommit',
+    'stats',
+    'test',
+    'clean',
+    'info',
+    'find',
+    'check',
+    'setup',
+]
 
-GEN_IMAGE_FLAGS = ['--style','--count','--size','--aspect','--quality','--seed','--steps',
-                   '--cfg-scale','--enhance','--no-enhance','--negative','--model',
-                   '--from-file','--describe','--image','--strength','--compare',
-                   '--select','--project','--save','--process','--dry-run','--list-styles']
+GEN_IMAGE_FLAGS = [
+    '--style',
+    '--count',
+    '--size',
+    '--aspect',
+    '--quality',
+    '--seed',
+    '--steps',
+    '--cfg-scale',
+    '--enhance',
+    '--no-enhance',
+    '--negative',
+    '--model',
+    '--from-file',
+    '--describe',
+    '--image',
+    '--strength',
+    '--compare',
+    '--select',
+    '--project',
+    '--save',
+    '--process',
+    '--dry-run',
+    '--list-styles',
+]
 
-GEN_VIDEO_FLAGS = ['--count','--duration','--frames','--fps','--size','--aspect','--model',
-                   '--project','--enhance','--from-file','--dry-run']
+GEN_VIDEO_FLAGS = [
+    '--count',
+    '--duration',
+    '--frames',
+    '--fps',
+    '--size',
+    '--aspect',
+    '--model',
+    '--project',
+    '--enhance',
+    '--from-file',
+    '--dry-run',
+]
 
-DOMAINS = ['data','security','creative','film','research','documentation']
-STYLES  = ['ghibli','cyberpunk','watercolor','ink-wash','oil-painting','pixel',
-           'anime','vintage','minimal','cinematic','dark-fantasy','steampunk','ukiyo-e','sketch']
-CU_CMDS = ['status','screen','tap','tap-xy','type','key','scroll','wait','cu']
-TOOL_CMDS = ['device','location','weather','speak','listen','alarm','calendar',
-             'clip','contacts','notification','photos','player']
+DOMAINS = ['data', 'security', 'creative', 'film', 'research', 'documentation']
+STYLES = [
+    'ghibli',
+    'cyberpunk',
+    'watercolor',
+    'ink-wash',
+    'oil-painting',
+    'pixel',
+    'anime',
+    'vintage',
+    'minimal',
+    'cinematic',
+    'dark-fantasy',
+    'steampunk',
+    'ukiyo-e',
+    'sketch',
+]
+CU_CMDS = ['status', 'screen', 'tap', 'tap-xy', 'type', 'key', 'scroll', 'wait', 'cu']
+TOOL_CMDS = [
+    'device',
+    'location',
+    'weather',
+    'speak',
+    'listen',
+    'alarm',
+    'calendar',
+    'clip',
+    'contacts',
+    'notification',
+    'photos',
+    'player',
+]
 
 # ── Tab 补全器 ─────────────────────────────────────────────────
+
 
 class Completer:
     def __init__(self):
@@ -124,11 +224,11 @@ class Completer:
                 elif prev == '--project':
                     self.matches = self._get_projects(prefix)
                 elif prev == '--type':
-                    self.matches = [t for t in ['python','web','generic','auto'] if t.startswith(prefix)]
+                    self.matches = [t for t in ['python', 'web', 'generic', 'auto'] if t.startswith(prefix)]
                 elif prev == '--aspect':
-                    self.matches = [a for a in ['16:9','9:16','1:1','4:3','3:2','21:9'] if a.startswith(prefix)]
+                    self.matches = [a for a in ['16:9', '9:16', '1:1', '4:3', '3:2', '21:9'] if a.startswith(prefix)]
                 elif prev == '--quality':
-                    self.matches = [q for q in ['hd','standard'] if q.startswith(prefix)]
+                    self.matches = [q for q in ['hd', 'standard'] if q.startswith(prefix)]
                 elif cmd in ('gen-image', 'gen-video', 'generate'):
                     flags = GEN_IMAGE_FLAGS if cmd == 'gen-image' else GEN_VIDEO_FLAGS
                     self.matches = [f for f in flags if f not in parts and f.startswith(prefix)]
@@ -141,36 +241,41 @@ class Completer:
 
 # ── 命令执行 ────────────────────────────────────────────────────
 
+
 def smart_print(text, max_lines=40):
     lines = text.splitlines()
     if len(lines) <= max_lines:
         print(text)
         return
     for i in range(0, len(lines), max_lines):
-        for line in lines[i:i+max_lines]:
+        for line in lines[i : i + max_lines]:
             print(line)
         if i + max_lines < len(lines):
             try:
                 if input('--- 按回车继续 (q 退出) ---') == 'q':
-                    print(); break
+                    print()
+                    break
             except (EOFError, KeyboardInterrupt):
-                print(); break
+                print()
+                break
+
 
 def run_cmd(line):
     line = line.strip()
     if not line:
         return
     if line in ('exit', 'quit', 'q'):
-        print('bye'); sys.exit(0)
+        print('bye')
+        sys.exit(0)
 
     first_word = line.split()[0] if line.split() else ''
     t0 = time.time()
     if first_word in COMMANDS or first_word.startswith('-'):
-        r = subprocess.run([sys.executable, str(OMNI)] + line.split(),
-                          capture_output=True, text=True, timeout=300, input='')
+        r = subprocess.run(
+            [sys.executable, str(OMNI)] + line.split(), capture_output=True, text=True, timeout=300, input=''
+        )
     else:
-        r = subprocess.run([sys.executable, str(OMNI), line],
-                          capture_output=True, text=True, timeout=300, input='')
+        r = subprocess.run([sys.executable, str(OMNI), line], capture_output=True, text=True, timeout=300, input='')
     out = (r.stdout + r.stderr).strip()
     elapsed = time.time() - t0
     if out:
@@ -185,19 +290,19 @@ def run_cmd(line):
 
 def show_banner():
     groups = [
-        ('🎨 生图/视频', ['gen-image','gen-video','generate']),
-        ('📋 项目', ['scaffold','exec','projects','inspect']),
-        ('🔍 检索', ['search','exsearch','route','run','domains','template','phase','status','scan']),
-        ('📱 设备', ['cu','tool']),
-        ('🔧 开发', ['dev(21)','mcp','shell','help']),
+        ('🎨 生图/视频', ['gen-image', 'gen-video', 'generate']),
+        ('📋 项目', ['scaffold', 'exec', 'projects', 'inspect']),
+        ('🔍 检索', ['search', 'exsearch', 'route', 'run', 'domains', 'template', 'phase', 'status', 'scan']),
+        ('📱 设备', ['cu', 'tool']),
+        ('🔧 开发', ['dev(21)', 'mcp', 'shell', 'help']),
         ('💬 系统', ['dashboard']),
     ]
-    print(f'\n  Omni-Agent Shell  (23 命令 / Tab 补全 / exit 退出)')
-    print(f'  {"─"*46}')
+    print('\n  Omni-Agent Shell  (23 命令 / Tab 补全 / exit 退出)')
+    print(f'  {"─" * 46}')
     for title, cmds in groups:
         tags = '  '.join(f'[{c}]' if '(' in c else c for c in cmds)
         print(f'  {title:10s}  {tags}')
-    print(f'  💬  "画一只猫" / "项目怎么样" / "体检"')
+    print('  💬  "画一只猫" / "项目怎么样" / "体检"')
     print()
 
 
@@ -218,7 +323,8 @@ def main():
         try:
             line = input('➤ ').strip()
         except (EOFError, KeyboardInterrupt):
-            print(); break
+            print()
+            break
         if line:
             readline.add_history(line)
             run_cmd(line)
@@ -228,6 +334,7 @@ def main():
     except Exception:
         pass
     print('bye')
+
 
 if __name__ == '__main__':
     main()

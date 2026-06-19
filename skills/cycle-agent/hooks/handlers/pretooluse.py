@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse handler: security check before tool execution"""
+
 import os
 import sys
 

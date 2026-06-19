@@ -26,6 +26,7 @@ LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 # ── Rule Engine ───────────────────────────────────────────────────
 
+
 def load_rules():
     """加载 rules/*.md 中的自定义规则"""
     rules = []
@@ -79,19 +80,22 @@ def check_rules(text, rules):
         for pattern in rule['patterns']:
             try:
                 if re.search(pattern, text, re.IGNORECASE):
-                    hits.append({
-                        'rule': rule['file'],
-                        'pattern': pattern,
-                        'action': rule['action'],
-                        'message': rule['message'] or f'命中安全规则: {pattern}',
-                        'description': rule['description'],
-                    })
+                    hits.append(
+                        {
+                            'rule': rule['file'],
+                            'pattern': pattern,
+                            'action': rule['action'],
+                            'message': rule['message'] or f'命中安全规则: {pattern}',
+                            'description': rule['description'],
+                        }
+                    )
             except re.error:
                 continue
     return hits
 
 
 # ── Handlers ──────────────────────────────────────────────────────
+
 
 def handle_session_start():
     """SessionStart 钩子：加载上下文和偏好"""
@@ -150,6 +154,7 @@ def handle_user_prompt_submit():
         for w in warnings:
             print(f'  - {w}')
 
+
 def handle_posttooluse():
     """PostToolUse 钩子：记录执行结果"""
     status = os.environ.get('OMNI_EXIT_CODE', '0')
@@ -166,6 +171,7 @@ def handle_stop():
 
 
 # ── Install / Status / Management ─────────────────────────────────
+
 
 def install_hook(target='dev'):
     """安装钩子到目标"""

@@ -117,7 +117,9 @@ class OmniCliTests(unittest.TestCase):
     def test_parse_film_brief(self):
         with tempfile.TemporaryDirectory(dir='/var/minis/workspace') as d:
             root = Path(d)
-            (root / 'brief.md').write_text('- 平台/时长: 抖音/30s\n- 受众: 18-35岁\n- 情绪: 燃\n- 核心一句话: AI 改变创作\n', encoding='utf-8')
+            (root / 'brief.md').write_text(
+                '- 平台/时长: 抖音/30s\n- 受众: 18-35岁\n- 情绪: 燃\n- 核心一句话: AI 改变创作\n', encoding='utf-8'
+            )
             b = omni.parse_film_brief(root)
             self.assertEqual(b['platform'], '抖音')
             self.assertEqual(b['duration'], '30s')
@@ -128,7 +130,10 @@ class OmniCliTests(unittest.TestCase):
     def test_parse_creative_brief(self):
         with tempfile.TemporaryDirectory(dir='/var/minis/workspace') as d:
             root = Path(d)
-            (root / 'brief.md').write_text('- 用途: 海报\n- 受众: 18-35岁\n- 尺寸: 16:9\n- 风格: 极简\n- 文案: AI 改变创作\n- 禁忌: 复杂背景\n', encoding='utf-8')
+            (root / 'brief.md').write_text(
+                '- 用途: 海报\n- 受众: 18-35岁\n- 尺寸: 16:9\n- 风格: 极简\n- 文案: AI 改变创作\n- 禁忌: 复杂背景\n',
+                encoding='utf-8',
+            )
             b = omni.parse_creative_brief(root)
             self.assertEqual(b['usage'], '海报')
             self.assertEqual(b['audience'], '18-35岁')
@@ -141,7 +146,10 @@ class OmniCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir='/var/minis/workspace') as d:
             root = Path(d)
             (root / 'README.md').write_text('# Demo\n', encoding='utf-8')
-            (root / 'app.py').write_text('import json\n\ndef main():\n    return json.dumps({"ok": True})\n\nif __name__ == "__main__":\n    print(main())\n', encoding='utf-8')
+            (root / 'app.py').write_text(
+                'import json\n\ndef main():\n    return json.dumps({"ok": True})\n\nif __name__ == "__main__":\n    print(main())\n',
+                encoding='utf-8',
+            )
             (root / 'tests').mkdir()
             (root / 'tests' / 'test_app.py').write_text('def test_placeholder():\n    assert True\n', encoding='utf-8')
             report = omni.inspect_project(root)
@@ -182,6 +190,7 @@ class OmniCliTests(unittest.TestCase):
     def test_classify_project_types(self):
         """classify_project 正确识别项目类型"""
         from pathlib import Path
+
         files = [Path('main.py'), Path('requirements.txt'), Path('setup.py')]
         self.assertEqual(omni.classify_project(Path('/tmp'), files, 'auto'), 'python')
         files2 = [Path('package.json'), Path('index.js')]

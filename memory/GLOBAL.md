@@ -43,6 +43,11 @@
 - Python 科学计算包通过 `apk add py3-*` 安装（musllinux 兼容性）
 - 备份清理：定期清理 `/var/minis/` 下的残留 tar.gz 和 git 目录回收空间
 
+## 综合知识库
+- 位置: `/var/minis/shared/knowledge-base/`
+- 子域: `manhua/` 漫剧全流程+提示词+实战案例, `programming/` 编程全领域（前端/后端/AI-ML/DevOps/安全/移动/数据/游戏/Web3）, `design/` 设计全领域（UI-UX/AI设计工具）, `prompts/` 提示词库, `trending/` 最新动态/GitHub/前沿技术
+- 使用方式: 用户提问对应领域时自动加载知识库内容
+
 ## 火山引擎
 - Provider: 火山引擎 (OpenAI 协议)
 - Base URL: `https://ark.cn-beijing.volces.com/api/coding`

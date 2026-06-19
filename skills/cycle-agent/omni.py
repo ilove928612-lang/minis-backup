@@ -1481,7 +1481,6 @@ def parse_research_sources(root):
 
 def _research_llm_call(prompt_text):
     import json as _json
-    import os
     import tempfile
 
     sys_msg = 'You are a professional research analyst. Generate structured analysis. Be factual, cite sources, distinguish evidence from speculation.'
@@ -2948,7 +2947,7 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
                 capture_output=True,
                 text=True,
                 timeout=30,
-            
+
 )
             if r2.returncode != 0:
                 continue
@@ -3311,7 +3310,6 @@ def cmd_gen_video(args):
 def llm_enhance_prompt(prompt_text):
     """调用 deepseek-v4-flash 扩写/增强 prompt。成功返回增强文本，否则返回 None。"""
     import json as _json
-    import os
     import subprocess as _sp
     import tempfile
 
@@ -3702,7 +3700,6 @@ def dispatch(cmd, args):
 def llm_route(query):
     """用 LLM 判断用户意图，返回 (command, args_list) 或 None"""
     import json as _json
-    import os
     import tempfile
 
     sys_msg = """You are a CLI router for Omni-Agent. Map the user's request to the BEST matching command and arguments.

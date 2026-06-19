@@ -10,6 +10,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   feature [需求]   特性开发工作流 (7 阶段)
   format         代码格式化 (ruff)
   lint [--fix]    全面检查 (--fix 自动修复 ruff)
+  run-loop [目标]  自循环引擎: 自动审计+修复直到通过
   safety         安全扫描 (bandit)
   typecheck      类型检查 (mypy)
   commit         智能提交 (分析变更→消息→提交)
@@ -696,6 +697,33 @@ def cmd_typecheck():
         print(f'  ⚠️  {errors} 个类型错误 (不影响运行)')
 
 
+def cmd_run_loop():
+    """自循环引擎: 委托 loop_engine.py 自动审计+修复直到通过"""
+    args_list = sys.argv[sys.argv.index('run-loop') + 1:] if 'run-loop' in sys.argv else []
+    goal = ' '.join([a for a in args_list if not a.startswith('--') and not a.isdigit()])
+    max_loops = 8
+    verbose = False
+    no_commit = False
+    for i, a in enumerate(args_list):
+        if a == '--max-loops' and i + 1 < len(args_list):
+            try: max_loops = int(args_list[i + 1])
+            except: pass
+        if a == '--verbose': verbose = True
+        if a == '--no-commit': no_commit = True
+    if not goal:
+        print('用法: dev run-loop <目标> [--max-loops N] [--verbose] [--no-commit]')
+        print('例: dev run-loop "修复所有问题"')
+        print('     dev run-loop "优化代码质量" --max-loops 5 --verbose')
+        return
+    env = os.environ.copy()
+    cmd = [sys.executable, str(CYCLE / 'loop_engine.py'), goal,
+           '--max-loops', str(max_loops), '--timeout', '600']
+    if verbose: cmd.append('--verbose')
+    if no_commit: cmd.append('--no-commit')
+    r = subprocess.run(cmd, cwd=str(CYCLE), env=env, timeout=900)
+    if r.returncode != 0:
+        print(f'run-loop exit code: {r.returncode}')
+
 def cmd_setup():
     """安装推荐工具"""
     for t, cmd in [('ruff', 'apk add py3-ruff'), ('bandit', 'pip install bandit')]:
@@ -926,6 +954,7 @@ def main():
     args = sys.argv[2:]
 
     handlers = {
+        'run-loop': cmd_run_loop,
         'stats': cmd_stats,
         'test': cmd_test,
         'lint': cmd_lint,
