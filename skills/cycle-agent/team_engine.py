@@ -20,6 +20,9 @@ from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
+# 导入最终审计引擎
+from loop_engine import run_loop as final_audit, Tethers
+
 BASE = Path('/var/minis')
 CYCLE = BASE / 'skills' / 'cycle-agent'
 TEAM_DIR = CYCLE / '.team'
@@ -27,11 +30,77 @@ TASKS_DIR = TEAM_DIR / 'tasks'
 MAILBOX_DIR = TEAM_DIR / 'mailboxes'
 REPORTS_DIR = TEAM_DIR / 'reports'
 AUDIT_DIR = TEAM_DIR / 'audits'
-TEAM_DIR.mkdir(parents=True, exist_ok=True)
-TASKS_DIR.mkdir(exist_ok=True)
-MAILBOX_DIR.mkdir(exist_ok=True)
-REPORTS_DIR.mkdir(exist_ok=True)
-AUDIT_DIR.mkdir(exist_ok=True)
+
+# ══════════════════════════════════════════════════════════
+# SkillRegistry — 扫描并调度 SKILL.md 工作流
+# ══════════════════════════════════════════════════════════
+
+SKILL_DIRS = [
+    Path('/var/minis/skills/superpowers/skills'),
+    Path('/var/minis/skills/superpowers-zh/skills'),
+    Path('/var/minis/skills/superpowers-lab/skills'),
+    Path('/var/minis/skills/superpowers-skills/skills'),
+]
+
+def _parse_frontmatter(text):
+    if not text.startswith('---'):
+        return {}, text
+    parts = text.split('---', 2)
+    if len(parts) < 3:
+        return {}, text
+    meta = {}
+    for line in parts[1].strip().splitlines():
+        if ':' in line:
+            k, v = line.split(':', 1)
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+    return meta, parts[2].strip()
+
+def scan_skills():
+    """扫描所有技能目录，返回 {name: {name, desc, triggers, content}}"""
+    registry = {}
+    for skill_dir in SKILL_DIRS:
+        if not skill_dir.exists():
+            continue
+        for d in sorted(skill_dir.iterdir()):
+            if not d.is_dir():
+                continue
+            manifest = d / 'SKILL.md'
+            if not manifest.exists():
+                continue
+            raw = manifest.read_text()
+            meta, body = _parse_frontmatter(raw)
+            name = meta.get('name', d.name)
+            desc = meta.get('description', '')
+            triggers_str = meta.get('triggers', '')
+            triggers = [t.strip() for t in triggers_str.split(',')] if isinstance(triggers_str, str) and triggers_str else []
+            registry[name] = {
+                'name': name,
+                'description': desc[:120],
+                'triggers': triggers[:5],
+                'content': raw[:5000],
+            }
+    return registry
+
+def recommend_skills(registry, task_title, task_desc):
+    """根据任务推荐技能"""
+    text = (task_title + ' ' + task_desc).lower()
+    scored = []
+    for s in registry.values():
+        score = 0
+        for t in s.get('triggers', []):
+            if t.lower() in text:
+                score += 0.6
+        keywords = s['description'].lower()
+        for kw in text.split():
+            if len(kw) > 1 and kw in keywords:
+                score += 0.2
+        if score > 0:
+            scored.append((s, min(score, 1.0)))
+    scored.sort(key=lambda x: -x[1])
+    return scored[:3]
+
+# 启动时扫描
+SKILL_REGISTRY = scan_skills()
 
 _MODEL = 'ark-code-latest'
 
@@ -47,6 +116,7 @@ class Task:
     status: str
     assigned_to: str | None = None
     role: str = ''              # 推荐角色
+    skill_name: str = ''        # 推荐技能
     spec_score: int = 0
     quality_score: int = 0
     security_score: int = 0
@@ -119,9 +189,10 @@ def list_tasks(status=''):
             continue
     return tasks
 
-def create_task(title, description, role=''):
+def create_task(title, description, role='', skill_name=''):
     task = Task(id=f'task_{int(time.time())}_{random.randint(0,9999):04d}',
-                title=title, description=description, role=role, status='pending',
+                title=title, description=description, role=role,
+                skill_name=skill_name, status='pending',
                 created_at=datetime.now().isoformat(), updated_at=datetime.now().isoformat())
     save_task(task)
     return task
@@ -367,7 +438,6 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
     for turn in range(max_turns):
         if not messages or messages[-1].get('role') != 'user':
             if turn == max_turns - 1:
-                # 最后一轮，要求提交
                 messages.append({'role': 'user', 'content': '这是最后一轮。请总结你做了什么，回答"完成"。'})
             elif turn > 0 and turn % 4 == 0:
                 messages.append({'role': 'user', 'content': '进度如何？如果做完了就说"完成"。'})
@@ -936,10 +1006,38 @@ def worker_loop(worker_name, role_name):
         
         if current:
             # 使用角色感知的工具循环
-            result = worker_agent_turn(worker_name, system, messages, max_turns=10, tools=tools)
+            result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools)
             
-            # 提交结果
-            current.result_summary = result[:500]
+            # 提交前收集证据
+            evidence_parts = []
+            
+            # git diff
+            code, out, _ = _run_cmd(['git', 'diff', '--stat'], 10, str(CYCLE))
+            if code == 0 and out.strip():
+                evidence_parts.append(f'[改动] {out.strip()[:500]}')
+            
+            # ruff
+            code, out, _ = _run_cmd(['ruff', 'check', '--statistics', str(CYCLE / 'dev.py')], 15)
+            if out.strip():
+                lines = [l for l in out.splitlines() if ':' in l or 'error' in l.lower() or 'warning' in l.lower()]
+                if lines:
+                    evidence_parts.append(f'[ruff] {lines[-1][:200]}')
+                else:
+                    evidence_parts.append('[ruff] 无问题')
+            else:
+                evidence_parts.append('[ruff] 无问题')
+            
+            # 测试结果
+            code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(CYCLE))
+            for l in (out).splitlines():
+                if 'Ran ' in l and 'test' in l:
+                    evidence_parts.append(f'[测试] {l.strip()}')
+                    break
+            
+            evidence = '\n'.join(evidence_parts)
+            
+            # 提交结果 + 证据
+            current.result_summary = f'{result[:300]}\n\n---\n{evidence}'
             current.updated_at = datetime.now().isoformat()
             BUS.send(worker_name, 'orchestrator',
                      f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
@@ -965,10 +1063,18 @@ def worker_loop(worker_name, role_name):
                 t.updated_at = datetime.now().isoformat()
                 save_task(t)
                 BUS.send(worker_name, 'orchestrator', f'认领 {t.id}: {t.title}', 'progress', t.id)
-                # 用角色感知的 system prompt 启动新任务
-                system = get_role_prompt(worker_name, role_info, t.description)
-                messages = [{'role': 'user', 'content': f'新任务: {t.title}\n描述: {t.description}\n\n请开始工作。先用 bash 查看项目状态，然后按任务要求处理，最后自查提交。'}]
-                print(f'  [{worker_name}] ✅ 认领: {t.title}')
+                
+                # 按角色 + 技能生成 system prompt
+                skill_context = ''
+                if hasattr(t, 'skill_name') and t.skill_name:
+                    skill = SKILL_REGISTRY.get(t.skill_name)
+                    if skill:
+                        skill_context = f'\n\n## 推荐工作流: {t.skill_name}\n{skill["content"][:3000]}'
+                
+                system = get_role_prompt(worker_name, role_info, t.description) + skill_context
+                messages = [{'role': 'user', 'content': f'新任务: {t.title}\n描述: {t.description}{skill_context}\n\n请开始工作。先用 bash 查看项目状态，然后按任务要求处理，最后自查提交。'}]
+                print(f'  [{worker_name}] ✅ 认领: {t.title}' +
+                      (f' [{t.skill_name}]' if hasattr(t, 'skill_name') and t.skill_name else ''))
             else:
                 time.sleep(2)
         time.sleep(1)
@@ -985,9 +1091,6 @@ def orchestrator_loop(goal, max_rounds=20):
     print(f'  Max rounds: {max_rounds}')
     print('═' * 56)
     
-    # Phase 1: 规划
-    print('\n  ── Phase 1: 任务规划 ──')
-    
     # 先扫描项目结构，给规划提供上下文
     project_files = []
     for f in sorted(CYCLE.glob('*.py')):
@@ -995,6 +1098,8 @@ def orchestrator_loop(goal, max_rounds=20):
             sz = f.stat().st_size
             project_files.append(f'{f.name} ({sz}B)')
     file_context = '\n'.join(project_files[:15])
+    
+    skills_text = '\n'.join(f'- {s["name"]}: {s["description"]}' for s in list(SKILL_REGISTRY.values())[:12])
     
     plan_prompt = f"""你是技术主管。根据目标拆解子任务。
 
@@ -1007,19 +1112,13 @@ def orchestrator_loop(goal, max_rounds=20):
 - reviewer: 代码审查员 — 代码审查、只读
 - writer: 文档工程师 — 文档编写
 
+## 可用技能
+{skills_text}
+
 项目文件:
 {file_context}
 
-输出 JSON 格式的任务规划，每任务包含 title, description, role（最适合的角色名）。
-
-```json
-[
-  {{"title": "子任务1标题", "description": "具体做什么", "role": "coder"}},
-  {{"title": "子任务2标题", "description": "具体做什么", "role": "tester"}}
-]
-```
-
-只输出 JSON，不要其他文字。"""
+输出 JSON 格式的任务规划，每任务包含 title, description, role（最适合的角色名）, skill（匹配的技能名，可选）。只输出纯 JSON 数组，不要 Markdown 代码块和额外文字。"""
     
     plan_resp = llm(plan_prompt, '你是一个技术主管。只输出 JSON 数组，不要其他任何内容。')
     print(f'  [规划] 📋 {plan_resp[:500]}')
@@ -1038,10 +1137,39 @@ def orchestrator_loop(goal, max_rounds=20):
     
     task_objs = []
     for t in tasks:
-        task = create_task(t.get('title', '子任务'), t.get('description', ''), t.get('role', ''))
+        task = create_task(t.get('title', '子任务'), t.get('description', ''), t.get('role', ''), t.get('skill', ''))
         task_objs.append(task)
         role_str = f' [{t.get("role","")}]' if t.get('role') else ''
-        print(f'  [任务] 📌 {task.id}: {task.title}{role_str}')
+        skill_str = f' 🎯{t.get("skill","")}' if t.get('skill') else ''
+        print(f'  [任务] 📌 {task.id}: {task.title}{role_str}{skill_str}')
+    
+    # GSD Plan: 写入计划文档
+    plan_doc = f"""# 执行计划\n\n## 目标\n{goal}\n\n## 任务分解\n"""
+    for t in task_objs:
+        plan_doc += f"\n### {t.title}\n- 角色: {t.role or 'coder'}\n- 描述: {t.description[:200]}\n"
+    plan_path = REPORTS_DIR / f'plan_{int(time.time())}.md'
+    plan_path.write_text(plan_doc)
+    print(f'  [计划] 📄 计划文档: {plan_path}')
+    
+    # GSD Discuss: 用户确认
+    print(f'\n  ── Phase 1.5: 确认 (GSD: Discuss → Plan Gate) ──')
+    print(f'  计划已生成，共 {len(task_objs)} 个任务')
+    for t in task_objs:
+        role_str = f'[{t.role}]' if t.role else ''
+        skill_str = f'🎯{t.skill_name}' if t.skill_name else ''
+        print(f'    📌 {t.title} {role_str} {skill_str}')
+    print(f'\n  输入 y 确认执行，输入 n 取消，输入 r 重新规划')
+    try:
+        choice = input('  >> ').strip().lower()
+        if choice in ('n', 'no', 'q', 'quit'):
+            print(f'\n  ⛔ 已取消')
+            return
+        elif choice in ('r', 'replan'):
+            print(f'\n  🔄 重新规划...')
+            orchestrator_loop(goal, max_rounds)
+            return
+    except (EOFError, KeyboardInterrupt):
+        pass
     
     total = len(task_objs)
     print(f'\n  ── Phase 2: 执行与审核 ──')
@@ -1164,7 +1292,21 @@ def orchestrator_loop(goal, max_rounds=20):
             report_path = REPORTS_DIR / f'report_{int(time.time())}.md'
             report_path.write_text(report)
             print(f'  📄 报告: {report_path}')
-            print(f'\n  ✅ 完成!')
+            
+            # 自动触发最终审计 (run-loop 打通)
+            print(f'\n  ── 最终审计 ──')
+            from loop_engine import run_loop as final_audit
+            try:
+                final_t = Tethers()
+                final_t.max_loops = 3
+                final_t.max_time = 300
+                final_t.verbose = False
+                final_t.no_commit = False
+                final_audit(f'最终审计: {goal[:60]}', final_t)
+            except Exception as e:
+                print(f'  ⚠️ 最终审计跳过: {e}')
+            
+            print(f'\n  ✅ 全部完成!')
             return
         
         if not has_activity:
