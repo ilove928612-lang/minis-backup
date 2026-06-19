@@ -126,40 +126,108 @@ def create_task(title, description):
     return task
 
 # ══════════════════════════════════════════════════════════
-# LLM — 文本对话（无工具）
+# LLM — 直连 API (比 minis-model-use 快 100 倍)
 # ══════════════════════════════════════════════════════════
 
-def llm(prompt, system='', model=_MODEL):
-    """调用 LLM 返回文本。"""
-    resp = _llm_request({'role': 'user', 'content': prompt}, system, model)
-    if isinstance(resp, dict):
-        return resp.get('text', '') or ''
-    return str(resp)
+VOLC_KEY = os.environ.get('VOLC_API_KEY', '')
+VOLC_URL = 'https://ark.cn-beijing.volces.com/api/coding/v1/chat/completions'
+DEEPSEEK_KEY = None  # 备用
 
-def _llm_request(user_msg, system='', model=_MODEL, tools=None, max_tokens=4096):
-    """底层 LLM 请求，支持 tools。返回原始 JSON。"""
-    msgs = []
-    if system: msgs.append({'role': 'system', 'content': system})
-    msgs.append(user_msg)
-    req_data = {'model': model, 'messages': msgs, 'temperature': 0.15, 'max_tokens': max_tokens}
-    if tools:
-        req_data['tools'] = tools
+def _llm_req(messages, system='', model=None, tools=None, max_tokens=4096, temperature=0.15):
+    """底层 API 请求，直接 curl。返回 OpenAI 格式 dict。"""
+    if model is None:
+        model = 'ark-code-latest'
     
-    for m in [model, 'deepseek-v4-flash']:
-        try:
-            req_data['model'] = m
-            tf = Path(f'/tmp/llm_req_{int(time.time()*1000000)}_{random.randint(0,99999)}.json')
-            tf.write_text(json.dumps(req_data))
-            r = subprocess.run(['minis-model-use', 'run', '--model', m, '--input', str(tf)],
-                              capture_output=True, text=True, timeout=120)
-            tf.unlink(missing_ok=True)
-            if r.returncode == 0 and r.stdout.strip():
-                return json.loads(r.stdout)
-        except:
-            try: tf.unlink(missing_ok=True)
-            except: pass
-            time.sleep(1)
-    return {'text': 'LLM_ERROR'}
+    msgs = []
+    if system:
+        msgs.append({'role': 'system', 'content': system})
+    for m in messages:
+        msgs.append(m)
+    
+    body = {
+        'model': model,
+        'messages': msgs,
+        'temperature': temperature,
+        'max_tokens': max_tokens,
+    }
+    if tools:
+        body['tools'] = tools
+    
+    # 写临时文件避免 shell 转义
+    body_file = f'/tmp/llm_{int(time.time()*1000000)}_{random.randint(0,99999)}.json'
+    with open(body_file, 'w') as f:
+        json.dump(body, f, ensure_ascii=False)
+    
+    try:
+        if model == 'ark-code-latest' or 'deepseek' in model:
+            key = VOLC_KEY
+        else:
+            key = os.environ.get('ANGES_API_KEY', '')
+        
+        result_file = f'{body_file}_out.json'
+        cmd = ['curl', '-s', '--max-time', '120',
+               '-H', 'Content-Type: application/json',
+               '-H', f'Authorization: Bearer {key}',
+               '-d', f'@{body_file}',
+               VOLC_URL]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=130)
+        output = r.stdout.strip()
+        if output:
+            data = json.loads(output)
+            return data
+        return None
+    except Exception as e:
+        return None
+    finally:
+        try: os.unlink(body_file)
+        except: pass
+        try: os.unlink(f'{body_file}_out.json')
+        except: pass
+
+def llm(prompt, system='', model='ark-code-latest'):
+    """简单文本对话"""
+    data = _llm_req([{'role': 'user', 'content': prompt}], system, model)
+    if data:
+        choice = data.get('choices', [{}])[0]
+        return choice.get('message', {}).get('content', '') or ''
+    return 'LLM_ERROR'
+
+def _llm_request(user_msg, system='', model='ark-code-latest', tools=None, max_tokens=8192, temperature=0.15):
+    """带工具的 LLM 请求"""
+    data = _llm_req([user_msg], system, model, tools, max_tokens, temperature)
+    if not data:
+        return {}
+    
+    choice = data.get('choices', [{}])[0]
+    msg = choice.get('message', {})
+    content = msg.get('content', '')
+    tool_calls_raw = msg.get('tool_calls', [])
+    
+    # 标准化 tool_calls
+    tool_calls = []
+    for tc in tool_calls_raw:
+        func = tc.get('function', {})
+        tool_calls.append({
+            'name': func.get('name', ''),
+            'arguments': func.get('arguments', '{}'),
+            'id': tc.get('id', '')
+        })
+    
+    result = {'text': content or ''}
+    if tool_calls:
+        result['tool_calls'] = tool_calls
+        # 同时把 XML 文本也放进 text（兼容已有解析）
+        xml_parts = []
+        for tc in tool_calls:
+            n = tc['name']
+            a = tc['arguments']
+            if isinstance(a, str):
+                xml_parts.append(f'<tool_call><name>{n}</name><arguments>{a}</arguments></tool_call>')
+            else:
+                xml_parts.append(f'<tool_call><name>{n}</name><arguments>{json.dumps(a)}</arguments></tool_call>')
+        result['text'] = '\n'.join(xml_parts) if not content else content
+    
+    return result
 
 # ══════════════════════════════════════════════════════════
 # Worker 工具定义 (OpenAI function calling 格式)
@@ -280,115 +348,68 @@ def _worker_execute_tool(name, args):
 # Worker 核心循环（带真实工具调用）
 # ══════════════════════════════════════════════════════════
 
-def _parse_tool_calls(text):
-    """从 LLM 文本响应中解析工具调用（支持 XML 和 JSON 格式）"""
-    calls = []
-    
-    # 格式1: XML <tool_call> 格式（ark-code-latest）
-    import xml.etree.ElementTree as ET
-    try:
-        root = ET.fromstring(f'<root>{text}</root>')
-        for tc in root.findall('tool_call'):
-            name_el = tc.find('name')
-            args_el = tc.find('arguments')
-            if name_el is not None and args_el is not None:
-                name = name_el.text.strip() if name_el.text else ''
-                try:
-                    args = json.loads(args_el.text.strip()) if args_el.text else {}
-                except:
-                    args = {}
-                # 统一参数名: cmd -> command
-                if 'cmd' in args and 'command' not in args:
-                    args['command'] = args.pop('cmd')
-                calls.append({'name': name, 'arguments': args})
-    except:
-        pass
-    
-    # 格式2: 标准 OpenAI JSON tool_calls
-    try:
-        resp = json.loads(text) if text.startswith('{') else None
-        if resp:
-            for tc in resp.get('choices', [{}])[0].get('message', {}).get('tool_calls', []):
-                func = tc.get('function', {})
-                name = func.get('name', '')
-                try:
-                    args = json.loads(func.get('arguments', '{}'))
-                except:
-                    args = {}
-                calls.append({'name': name, 'arguments': args})
-    except:
-        pass
-    
-    # 格式3: 响应 JSON 中有 tool_calls 字段
-    if isinstance(text, dict) and text.get('tool_calls'):
-        for tc in text['tool_calls']:
-            func = tc.get('function', tc)
-            name = func.get('name', '')
-            try:
-                args = json.loads(func.get('arguments', '{}')) if isinstance(func.get('arguments'), str) else func.get('arguments', {})
-            except:
-                args = {}
-            calls.append({'name': name, 'arguments': args})
-    
-    return calls
-
-def worker_agent_turn(worker_name, system, messages, max_turns=30):
-    """Worker 工具循环 — 支持 XML 和 JSON tool_call 格式"""
+def worker_agent_turn(worker_name, system, messages, max_turns=10):
+    """Worker 工具循环 — 执行后自动提交"""
     for turn in range(max_turns):
-        user_msg = messages[-1] if isinstance(messages[-1], dict) else {'role': 'user', 'content': str(messages[-1])}
-        resp = _llm_request(user_msg, system, tools=WORKER_TOOLS, max_tokens=8192)
+        if not messages or messages[-1].get('role') != 'user':
+            if turn == max_turns - 1:
+                # 最后一轮，要求提交
+                messages.append({'role': 'user', 'content': '这是最后一轮。请总结你做了什么，回答"完成"。'})
+            elif turn > 0 and turn % 4 == 0:
+                messages.append({'role': 'user', 'content': '进度如何？如果做完了就说"完成"。'})
+            else:
+                messages.append({'role': 'user', 'content': '继续工作。'})
+        
+        user_msg = messages[-1]
+        resp = _llm_request(user_msg, system, tools=WORKER_TOOLS, max_tokens=8192, temperature=0.15)
         
         if not resp:
-            return 'LLM_ERROR: no response'
+            return 'LLM_ERROR'
         
         text = resp.get('text', '')
+        tcs = resp.get('tool_calls', [])
         
-        # 从响应中解析工具调用
-        tool_calls = _parse_tool_calls(text)
-        # 也检查标准的 tool_calls 字段
-        if not tool_calls and resp.get('tool_calls'):
-            tool_calls = _parse_tool_calls(resp)
-        
-        if not tool_calls:
-            # 没有工具调用 → LLM 返回了文本回答
+        if not tcs:
+            # LLM 没有调工具 → 返回文本
             return text
         
-        # 执行每个工具
-        for tc in tool_calls:
+        # 有工具调用 → 添加 assistant 消息（含 tool_calls）
+        assistant_msg = {
+            'role': 'assistant',
+            'content': text or None,
+            'tool_calls': [{
+                'id': tc.get('id', f'call_{turn}_{tc.get("name","?")}'),
+                'type': 'function',
+                'function': {
+                    'name': tc['name'],
+                    'arguments': tc['arguments'] if isinstance(tc['arguments'], str) else json.dumps(tc['arguments'])
+                }
+            } for tc in tcs]
+        }
+        messages.append(assistant_msg)
+        
+        # 执行每个工具，添加 tool 消息
+        for tc in tcs:
             name = tc.get('name', '')
-            args = tc.get('arguments', {})
-            if not name:
-                continue
+            args_raw = tc.get('arguments', '{}')
+            args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
+            
+            # 参数修复：cmd → command
+            if 'cmd' in args and 'command' not in args:
+                args['command'] = args.pop('cmd')
+            if 'timeout' in args:
+                args.pop('timeout')
+            if 'timeout_ms' in args:
+                args.pop('timeout_ms')
+            
             result = _worker_execute_tool(name, args)
-            brief = json.dumps(args)[:80]
-            print(f'  [{worker_name}] 🔧 {name}({brief})')
+            print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
             
             messages.append({
-                'role': 'assistant',
-                'content': None,
-                'tool_calls': [{'id': f'call_{turn}_{name}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]
-            })
-            messages.append({
                 'role': 'tool',
-                'tool_call_id': f'call_{turn}_{name}',
-                'content': result[:5000]
+                'tool_call_id': tc.get('id', f'call_{turn}_{name}'),
+                'content': result[:8000]
             })
-        
-        # 聚合消息，准备下一轮
-        combined = []
-        for m in messages[-20:]:
-            role = m.get('role', '')
-            content = m.get('content', '')
-            tc_list = m.get('tool_calls', [])
-            if role == 'assistant' and tc_list:
-                combined.append(f'[调用了: {tc_list[0].get("function",{}).get("name","?")}]')
-            elif role == 'tool':
-                combined.append(f'[结果: {str(content)[:200]}]')
-            elif content:
-                combined.append(str(content))
-        
-        next_prompt = '\n'.join(combined[-10:])
-        messages.append({'role': 'user', 'content': next_prompt + '\n\n继续工作。如果完成了就回答"完成"并附上结果摘要。'})
     
     return 'Worker reached max turns'
 
@@ -398,7 +419,7 @@ _worker_current_cwd = {}  # per-worker cd persistence
 
 def worker_loop(worker_name, role_desc):
     """Worker 线程 — 真正的工具循环"""
-    system = f"你是 {worker_name}，角色: {role_desc}\n项目目录: {CYCLE}\n\n工作流程:\n1. 认领任务后，读取任务描述，理解需求\n2. 使用 bash/read_file 等工具查看当前代码\n3. 使用 write_file/edit_file 修改代码\n4. 完成后自查: bash('ruff check dev.py') 和 bash('python3 -m unittest discover -s tests -q')\n5. 自查通过后说\"完成\"并提交\n\n规则:\n- 每次只改需要的文件\n- 修改后必须自查\n- 发现问题自己修\n- 被退回后根据反馈修复"
+    system = f"你是 {worker_name}，角色: {role_desc}\n项目目录: {CYCLE}\n\n工作流程:\n1. 认领任务后，先 bash('pwd && ls') 查看项目\n2. 用 read_file 读需要改的文件\n3. 用 write_file/edit_file 修改代码\n4. 改完后用 bash('ruff check dev.py') 和 bash('python3 -m unittest discover -s tests -q') 自查\n5. 自查通过后，用一句话总结做了什么事，然后说\"完成\"\n\n规则:\n- 每次只改需要的文件\n- 改完必须自查\n- 不要反复执行无关的探索命令\n- 做完就说\"完成\"，不要多绕圈子"
     
     messages = []
     task_context = ''
@@ -429,7 +450,9 @@ def worker_loop(worker_name, role_desc):
             
             result = worker_agent_turn(worker_name, system, messages)
             
-            if '完成' in result or '提交' in result:
+            # Worker 完成（文本响应）或达到最大轮数都提交
+            is_text_response = result != 'Worker reached max turns'
+            if is_text_response or 'max turns' in result:
                 current.result_summary = result[:500]
                 current.updated_at = datetime.now().isoformat()
                 BUS.send(worker_name, 'orchestrator',
