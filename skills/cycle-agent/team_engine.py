@@ -46,6 +46,7 @@ class Task:
     description: str
     status: str
     assigned_to: str | None = None
+    role: str = ''              # 推荐角色
     spec_score: int = 0
     quality_score: int = 0
     security_score: int = 0
@@ -118,9 +119,9 @@ def list_tasks(status=''):
             continue
     return tasks
 
-def create_task(title, description):
+def create_task(title, description, role=''):
     task = Task(id=f'task_{int(time.time())}_{random.randint(0,9999):04d}',
-                title=title, description=description, status='pending',
+                title=title, description=description, role=role, status='pending',
                 created_at=datetime.now().isoformat(), updated_at=datetime.now().isoformat())
     save_task(task)
     return task
@@ -360,8 +361,9 @@ def _worker_execute_tool(name, args):
 # Worker 核心循环（带真实工具调用）
 # ══════════════════════════════════════════════════════════
 
-def worker_agent_turn(worker_name, system, messages, max_turns=10):
+def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
     """Worker 工具循环 — 执行后自动提交"""
+    active_tools = tools if tools is not None else WORKER_TOOLS
     for turn in range(max_turns):
         if not messages or messages[-1].get('role') != 'user':
             if turn == max_turns - 1:
@@ -373,7 +375,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10):
                 messages.append({'role': 'user', 'content': '继续工作。'})
         
         user_msg = messages[-1]
-        resp = _llm_request(user_msg, system, tools=WORKER_TOOLS, max_tokens=8192, temperature=0.15)
+        resp = _llm_request(user_msg, system, tools=active_tools, max_tokens=8192, temperature=0.15)
         
         if not resp:
             return 'LLM_ERROR'
@@ -386,8 +388,9 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10):
             text_lower = (text or '').lower()
             no_tool_phrases = ['没有工具', '无法访问', '不能执行', '没有提供', '无工具', 'no tool', "can't execute", 'unable to', 'not available', 'don\'t have']
             if any(p in text_lower for p in no_tool_phrases) and turn < max_turns - 1:
-                # 强制重试：注入明确有工具的提示
-                messages.append({'role': 'user', 'content': f'你有可用的工具: bash, read_file, write_file, edit_file, glob。直接用 bash 执行命令，不要解释不能做什么。'})
+                # 强制重试：列出实际可用的工具
+                tool_names = [t['function']['name'] for t in active_tools]
+                messages.append({'role': 'user', 'content': f'你有可用的工具: {", ".join(tool_names)}。直接用 bash 执行命令，不要解释不能做什么。'})
                 continue
             # 否则返回文本
             return text or '(empty response)'
@@ -444,73 +447,86 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10):
     
     return 'Worker reached max turns'
 
-# ── Worker 线程 ──────────────────────────────────────────
+# ── Worker 3: 专业角色 Worker 循环 ──
 
-_worker_current_cwd = {}  # per-worker cd persistence
+WORKER_ROLES = {
+    'coder': {
+        'label': '编码工程师',
+        'desc': '负责编写和修改代码，实现功能。可读写所有文件、执行命令。',
+        'tools': ['bash', 'read_file', 'write_file', 'edit_file', 'glob'],
+        'bash_allowed': '*',  # 所有命令
+        'permissions': 'full',
+    },
+    'tester': {
+        'label': '测试工程师',
+        'desc': '负责编写测试、运行测试套件、验证覆盖率。专注于测试质量和回归防护。',
+        'tools': ['bash', 'read_file', 'write_file', 'edit_file', 'glob'],
+        'bash_allowed': 'ruff:*, python3 -m unittest:*, python3 -m pytest:*, coverage:*, python3 -c test:*',
+        'permissions': 'test_only',
+    },
+    'security': {
+        'label': '安全审计师',
+        'desc': '负责安全审计、漏洞扫描、代码安全审查。发现安全问题并报告，不动业务代码。',
+        'tools': ['bash', 'read_file', 'glob'],
+        'bash_allowed': 'bandit:*, ruff:*, grep:*, find:*, python3 -c:*',
+        'permissions': 'read_only',
+    },
+    'reviewer': {
+        'label': '代码审查员',
+        'desc': '负责代码审查、质量评估。只读模式，不修改任何文件。发现问题并记录。',
+        'tools': ['bash', 'read_file', 'glob'],
+        'bash_allowed': 'ruff:*, mypy:*, git diff:*, python3 -m unittest:*',
+        'permissions': 'read_only',
+    },
+    'writer': {
+        'label': '文档工程师',
+        'desc': '负责文档编写、README 更新、变更日志。专注技术写作。',
+        'tools': ['bash', 'read_file', 'write_file', 'edit_file', 'glob'],
+        'bash_allowed': 'git:*, python3:*, ls:*, cat:*',
+        'permissions': 'doc_only',
+    },
+}
 
-def worker_loop(worker_name, role_desc):
-    """Worker 线程 — 真正的工具循环"""
-    system = f"你是 {worker_name}，角色: {role_desc}\n项目目录: {CYCLE}\n\n工作流程:\n1. 认领任务后，先 bash('pwd && ls') 查看项目\n2. 用 read_file 读需要改的文件\n3. 用 write_file/edit_file 修改代码\n4. 改完后用 bash('ruff check dev.py') 和 bash('python3 -m unittest discover -s tests -q') 自查\n5. 自查通过后，用一句话总结做了什么事，然后说\"完成\"\n\n规则:\n- 每次只改需要的文件\n- 改完必须自查\n- 不要反复执行无关的探索命令\n- 做完就说\"完成\"，不要多绕圈子"
+def get_worker_tools(permissions):
+    """根据权限返回可用工具列表"""
+    # 全部工具
+    all_tools = [
+        {'type': 'function', 'function': {'name': 'bash', 'description': '执行 shell 命令', 'parameters': {'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}},
+        {'type': 'function', 'function': {'name': 'read_file', 'description': '读取文件内容', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}}, 'required': ['path']}}},
+        {'type': 'function', 'function': {'name': 'write_file', 'description': '写入/覆盖文件', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}}, 'required': ['path', 'content']}}},
+        {'type': 'function', 'function': {'name': 'edit_file', 'description': '精确替换文件中的文本', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'old_text': {'type': 'string'}, 'new_text': {'type': 'string'}}, 'required': ['path', 'old_text', 'new_text']}}},
+        {'type': 'function', 'function': {'name': 'glob', 'description': '按 glob 模式查找文件', 'parameters': {'type': 'object', 'properties': {'pattern': {'type': 'string'}}, 'required': ['pattern']}}},
+    ]
     
-    messages = []
-    task_context = ''
-    
-    for cycle in range(50):
-        # 检查收件箱
-        inbox = BUS.read_inbox(worker_name)
-        for msg in inbox:
-            content = msg.get('content', '')
-            msg_type = msg.get('msg_type', '')
-            if msg_type == 'audit_result':
-                messages.append({'role': 'user', 'content': f'[审查反馈] {content}'})
-            elif msg_type == 'command':
-                messages.append({'role': 'user', 'content': f'[指令] {content}'})
-            elif msg_type == 'submission':
-                pass
-            else:
-                messages.append({'role': 'user', 'content': f'[消息] {content}'})
-        
-        # 检查当前任务
-        my_tasks = [t for t in list_tasks('in_progress') if t.assigned_to == worker_name]
-        current = my_tasks[0] if my_tasks else None
-        
-        if current:
-            if not task_context or task_context != current.id:
-                task_context = current.id
-                messages = [{'role': 'user', 'content': f'新任务: {current.title}\n描述: {current.description}\n\n请开始工作。先用 bash 查看项目状态，然后修改代码，最后自查提交。'}]
-            
-            result = worker_agent_turn(worker_name, system, messages)
-            
-            # Worker 完成（文本响应）或达到最大轮数都提交
-            is_text_response = result != 'Worker reached max turns'
-            if is_text_response or 'max turns' in result:
-                current.result_summary = result[:500]
-                current.updated_at = datetime.now().isoformat()
-                BUS.send(worker_name, 'orchestrator',
-                         f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
-                current.status = 'review'
-                save_task(current)
-                print(f'  [{worker_name}] 📤 提交审查: {current.title}')
-                task_context = ''
-                messages = []
-        else:
-            # 认领新任务
-            pending = list_tasks('pending')
-            rework = list_tasks('rework')
-            claimable = pending + rework
-            if claimable:
-                t = claimable[0]
-                t.status = 'in_progress'
-                t.assigned_to = worker_name
-                t.updated_at = datetime.now().isoformat()
-                save_task(t)
-                BUS.send(worker_name, 'orchestrator', f'认领 {t.id}: {t.title}', 'progress', t.id)
-                task_context = ''
-                messages = []
-                print(f'  [{worker_name}] ✅ 认领: {t.title}')
-            else:
-                time.sleep(2)
-        time.sleep(1)
+    if permissions in ('read_only',):
+        return [t for t in all_tools if t['function']['name'] in ('bash', 'read_file', 'glob')]
+    elif permissions in ('test_only', 'doc_only'):
+        # 测试和文档可以有写权限但限制少
+        return all_tools
+    return all_tools
+
+def get_role_prompt(role_name, role_info, task_desc=''):
+    """生成角色 system prompt"""
+    tools_list = ', '.join(role_info['tools'])
+    return (
+        f"你是 {role_info['label']}（{role_name}）。\n"
+        f"角色: {role_info['desc']}\n"
+        f"项目目录: {CYCLE}\n"
+        f"可用工具: {tools_list}\n"
+        f"权限: {role_info['permissions']}\n\n"
+        f"## 工作流程\n"
+        f"1. 用 bash 查看项目状态（pwd, ls, git status）\n"
+        f"2. 用 read_file 读需要改的文件\n"
+        f"3. 按任务要求处理（写代码/跑测试/审计安全）\n"
+        f"4. 完成后自查: bash('ruff check dev.py') + bash('python3 -m unittest discover -s tests -q')\n"
+        f"5. 自查通过后说\"完成\"\n\n"
+        f"## 规则\n"
+        f"- 只做自己角色分内的事\n"
+        f"- 改完必须自查\n"
+        f"- 简单直接，不要过度探索\n"
+        f"- 做完就说\"完成\"\n"
+        f"{f'\n## 当前任务\n{task_desc}' if task_desc else ''}"
+    )
 
 # ══════════════════════════════════════════════════════════
 # ══════════════════════════════════════════════════════════
@@ -888,37 +904,60 @@ def run_full_audit(task: Task) -> dict:
 # Worker
 # ══════════════════════════════════════════════════════════
 
-def worker_loop(worker_name, role_desc):
-    system = f"你是 {worker_name}，角色: {role_desc}\n项目目录: {CYCLE}\n\n工作流程:\n1. 认领任务\n2. 执行任务、写代码\n3. 完成后自查 (ruff + unittest)\n4. 提交审查\n5. 被退回就根据反馈修\n\n规则:\n- 发现问题自己修\n- 提交前必须自查\n- 被退回先改再提交"
-    messages = [{'role': 'user', 'content': f'{worker_name} 就绪'}]
+def worker_loop(worker_name, role_name):
+    """Worker 线程 — 使用角色系统"""
+    # 根据角色名获取角色定义
+    role_info = WORKER_ROLES.get(role_name)
+    if not role_info:
+        print(f'  [{worker_name}] ⚠️ 未知角色: {role_name}, 使用默认')
+        role_info = WORKER_ROLES['coder']
+    
+    tools = get_worker_tools(role_info['permissions'])
+    system = get_role_prompt(worker_name, role_info)
+    
+    messages = [{'role': 'user', 'content': f'{worker_name} 就绪，角色: {role_info["label"]}'}]
     
     for cycle in range(50):
+        # 检查收件箱
         inbox = BUS.read_inbox(worker_name)
-        if inbox:
-            for msg in inbox:
-                messages.append({'role': 'user', 'content': f'[收件箱] {msg["content"]}'})
+        for msg in inbox:
+            msg_type = msg.get('msg_type', '')
+            content = msg.get('content', '')
+            if msg_type == 'audit_result':
+                messages.append({'role': 'user', 'content': f'[审查反馈] {content}'})
+            elif msg_type == 'command':
+                messages.append({'role': 'user', 'content': f'[指令] {content}'})
+            else:
+                messages.append({'role': 'user', 'content': f'[收件箱] {content}'})
         
+        # 检查当前任务
         my_tasks = [t for t in list_tasks('in_progress') if t.assigned_to == worker_name]
         current = my_tasks[0] if my_tasks else None
         
         if current:
-            prompt = f'当前任务: {current.title}\n描述: {current.description}\n\n请继续工作。完成后先自查 (ruff + unittest)，再提交。'
-            messages.append({'role': 'user', 'content': prompt})
-            resp = llm('\n\n'.join([m['content'] for m in messages[-10:]]), system)
-            print(f'  [{worker_name}] 🤖 {resp[:200]}')
+            # 使用角色感知的工具循环
+            result = worker_agent_turn(worker_name, system, messages, max_turns=10, tools=tools)
             
-            if '提交' in resp or '完成' in resp:
-                current.result_summary = resp[:500]
-                current.updated_at = datetime.now().isoformat()
-                BUS.send(worker_name, 'orchestrator',
-                         f'任务 {current.id} 提交审查\n{resp[:300]}', 'submission', current.id)
-                current.status = 'review'
-                save_task(current)
-                print(f'  [{worker_name}] 📤 提交审查')
+            # 提交结果
+            current.result_summary = result[:500]
+            current.updated_at = datetime.now().isoformat()
+            BUS.send(worker_name, 'orchestrator',
+                     f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
+            current.status = 'review'
+            save_task(current)
+            print(f'  [{worker_name}] 📤 提交审查: {current.title}')
+            messages = [{'role': 'user', 'content': f'{worker_name} 就绪'}]
         else:
+            # 认领新任务 — 只认领匹配自己角色的任务
             pending = list_tasks('pending')
             rework = list_tasks('rework')
-            claimable = pending + rework
+            # 过滤：优先认领 role 匹配自己的任务
+            my_pending = [t for t in pending if t.role == role_name]
+            my_rework = [t for t in rework if t.role == role_name or not t.role]
+            any_pending = [t for t in pending if not t.role] if not my_pending else []
+            any_rework = [t for t in rework if not t.role] if not my_rework else []
+            
+            claimable = my_pending + my_rework + any_pending + any_rework
             if claimable:
                 t = claimable[0]
                 t.status = 'in_progress'
@@ -926,7 +965,9 @@ def worker_loop(worker_name, role_desc):
                 t.updated_at = datetime.now().isoformat()
                 save_task(t)
                 BUS.send(worker_name, 'orchestrator', f'认领 {t.id}: {t.title}', 'progress', t.id)
-                messages.append({'role': 'user', 'content': f'新任务: {t.title}\n{t.description}'})
+                # 用角色感知的 system prompt 启动新任务
+                system = get_role_prompt(worker_name, role_info, t.description)
+                messages = [{'role': 'user', 'content': f'新任务: {t.title}\n描述: {t.description}\n\n请开始工作。先用 bash 查看项目状态，然后按任务要求处理，最后自查提交。'}]
                 print(f'  [{worker_name}] ✅ 认领: {t.title}')
             else:
                 time.sleep(2)
@@ -959,16 +1000,22 @@ def orchestrator_loop(goal, max_rounds=20):
 
 目标: {goal}
 
+## 可用角色
+- coder: 编码工程师 — 写代码、改代码（全部权限）
+- tester: 测试工程师 — 写测试、跑测试套件
+- security: 安全审计师 — 安全审计、只读
+- reviewer: 代码审查员 — 代码审查、只读
+- writer: 文档工程师 — 文档编写
+
 项目文件:
 {file_context}
 
-输出 JSON 格式的任务规划，每任务包含 title 和 description。
-description 要写清楚改什么文件、做什么改动。
+输出 JSON 格式的任务规划，每任务包含 title, description, role（最适合的角色名）。
 
 ```json
 [
-  {{"title": "子任务1标题", "description": "具体做什么，改什么文件"}},
-  {{"title": "子任务2标题", "description": "具体做什么，改什么文件"}}
+  {{"title": "子任务1标题", "description": "具体做什么", "role": "coder"}},
+  {{"title": "子任务2标题", "description": "具体做什么", "role": "tester"}}
 ]
 ```
 
@@ -991,9 +1038,10 @@ description 要写清楚改什么文件、做什么改动。
     
     task_objs = []
     for t in tasks:
-        task = create_task(t.get('title', '子任务'), t.get('description', ''))
+        task = create_task(t.get('title', '子任务'), t.get('description', ''), t.get('role', ''))
         task_objs.append(task)
-        print(f'  [任务] 📌 {task.id}: {task.title}')
+        role_str = f' [{t.get("role","")}]' if t.get('role') else ''
+        print(f'  [任务] 📌 {task.id}: {task.title}{role_str}')
     
     total = len(task_objs)
     print(f'\n  ── Phase 2: 执行与审核 ──')
@@ -1147,12 +1195,20 @@ def start_team(goal):
     AUDIT_DIR.mkdir(exist_ok=True)
     
     print(f'\n  清理完成，启动团队...')
-    workers = [('coder-a', '编码工程师'), ('coder-b', '重构工程师')]
+    # 专业分工团队：编码 + 测试 + 审查 + 安全 + 文档
+    workers = [
+        ('coder-a', 'coder'),
+        ('coder-b', 'coder'),
+        ('tester', 'tester'),
+        ('reviewer', 'reviewer'),
+        ('security', 'security'),
+    ]
     threads = []
-    for name, role in workers:
-        t = threading.Thread(target=worker_loop, args=(name, role), daemon=True)
+    for name, role_name in workers:
+        t = threading.Thread(target=worker_loop, args=(name, role_name), daemon=True)
         t.start(); threads.append(t)
-        print(f'  [启动] 🤖 {name}')
+        role_label = WORKER_ROLES.get(role_name, {}).get('label', role_name)
+        print(f'  [启动] 🤖 {name} ({role_label})')
     time.sleep(1)
     orchestrator_loop(goal)
     print('\n  结束。')
