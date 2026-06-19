@@ -3688,6 +3688,9 @@ def dispatch(cmd, args):
     elif cmd == 'dev':
         subprocess.run([sys.executable, str(ROOT / 'dev.py'), *args])
         return True
+    elif cmd == 'run-loop':
+        subprocess.run([sys.executable, str(ROOT / 'loop_engine.py'), *args])
+        return True
     elif cmd == 'doctor':
         subprocess.run([sys.executable, str(ROOT / 'dev.py'), 'check'])
         return True
