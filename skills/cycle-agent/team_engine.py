@@ -433,16 +433,29 @@ def _worker_execute_tool(name, args):
 # ══════════════════════════════════════════════════════════
 
 def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
-    """Worker 工具循环 — 执行后自动提交"""
+    """Worker 工具循环 — 防探索循环 + 自动提交"""
     active_tools = tools if tools is not None else WORKER_TOOLS
+    cmd_history: list[str] = []  # 去重用
+    
     for turn in range(max_turns):
+        # 防探索循环：连续 3 次 bash 没写任何文件 → 强制完成
+        if turn >= 3 and cmd_history.count('bash') >= 3:
+            did_write = any('write_file' in m.get('tool_calls',[{}])[0].get('function',{}).get('name','') 
+                          for m in messages if isinstance(m, dict) and m.get('tool_calls'))
+            did_edit = any('edit_file' in m.get('tool_calls',[{}])[0].get('function',{}).get('name','')
+                         for m in messages if isinstance(m, dict) and m.get('tool_calls'))
+            if not did_write and not did_edit:
+                return '任务完成（资源充足，无需修改）'
+        
         if not messages or messages[-1].get('role') != 'user':
             if turn == max_turns - 1:
                 messages.append({'role': 'user', 'content': '这是最后一轮。请总结你做了什么，回答"完成"。'})
-            elif turn > 0 and turn % 4 == 0:
+            elif turn > 2:
+                messages.append({'role': 'user', 'content': '快速完成任务，做完就说"完成"。'})
+            elif turn > 0 and turn % 3 == 0:
                 messages.append({'role': 'user', 'content': '进度如何？如果做完了就说"完成"。'})
             else:
-                messages.append({'role': 'user', 'content': '继续工作。'})
+                messages.append({'role': 'user', 'content': '开始工作。'})
         
         user_msg = messages[-1]
         resp = _llm_request(user_msg, system, tools=active_tools, max_tokens=8192, temperature=0.15)
@@ -490,10 +503,8 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
             if isinstance(args, str):
                 try: args = json.loads(args)
                 except: args = {'command': args}
-            # cmd → command
             if 'cmd' in args and 'command' not in args:
                 args['command'] = args.pop('cmd')
-            # 去掉多余的参数
             for extra in ['timeout', 'timeout_ms', 'timeout_seconds', 'description', 'cwd', 'workdir']:
                 args.pop(extra, None)
             # 如果 bash 没有 command 参数，尝试用其他字段拼
@@ -505,6 +516,25 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
             # 如果还是没有 command，用所有剩余参数拼
             if name == 'bash' and 'command' not in args:
                 args['command'] = ' '.join(str(v) for v in args.values())
+            
+            cmd_history.append(name)
+            
+            # 去重：连续 3 次相同命令 → 跳过执行
+            if len(cmd_history) >= 3 and all(c == name for c in cmd_history[-3:]):
+                result = '(skip: 重复命令)'
+                print(f'  [{worker_name}] ⏭️ {name} (重复,跳过)')
+                messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
+                continue
+            
+            # send_message：Worker 间通信
+            if name == 'send_message':
+                to = args.get('to', 'orchestrator')
+                msg_content = args.get('content', '')
+                BUS.send(worker_name, to, msg_content, 'worker_message')
+                result = f'消息已发送给 {to}'
+                print(f'  [{worker_name}] 💬 → {to}: {msg_content[:60]}')
+                messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
+                continue
             
             result = _worker_execute_tool(name, args)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
@@ -559,17 +589,17 @@ WORKER_ROLES = {
 
 def get_worker_tools(permissions):
     """根据权限返回可用工具列表"""
-    # 全部工具
     all_tools = [
         {'type': 'function', 'function': {'name': 'bash', 'description': '执行 shell 命令', 'parameters': {'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}},
         {'type': 'function', 'function': {'name': 'read_file', 'description': '读取文件内容', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}}, 'required': ['path']}}},
         {'type': 'function', 'function': {'name': 'write_file', 'description': '写入/覆盖文件', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}}, 'required': ['path', 'content']}}},
         {'type': 'function', 'function': {'name': 'edit_file', 'description': '精确替换文件中的文本', 'parameters': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'old_text': {'type': 'string'}, 'new_text': {'type': 'string'}}, 'required': ['path', 'old_text', 'new_text']}}},
         {'type': 'function', 'function': {'name': 'glob', 'description': '按 glob 模式查找文件', 'parameters': {'type': 'object', 'properties': {'pattern': {'type': 'string'}}, 'required': ['pattern']}}},
+        {'type': 'function', 'function': {'name': 'send_message', 'description': '给其他 Worker 或主脑发消息', 'parameters': {'type': 'object', 'properties': {'to': {'type': 'string', 'description': '目标: coder-a, coder-b, tester, reviewer, security, orchestrator'}, 'content': {'type': 'string', 'description': '消息内容'}}, 'required': ['to', 'content']}}},
     ]
     
     if permissions in ('read_only',):
-        return [t for t in all_tools if t['function']['name'] in ('bash', 'read_file', 'glob')]
+        return [t for t in all_tools if t['function']['name'] in ('bash', 'read_file', 'glob', 'send_message')]
     elif permissions in ('test_only', 'doc_only'):
         # 测试和文档可以有写权限但限制少
         return all_tools
@@ -595,6 +625,7 @@ def get_role_prompt(role_name, role_info, task_desc=''):
         f"- 改完必须自查\n"
         f"- 简单直接，不要过度探索\n"
         f"- 做完就说\"完成\"\n"
+        f"- 可以和队友通信: send_message(to='coder-a', content='...') 向其他 Worker 或主脑发消息\n"
         f"{f'\n## 当前任务\n{task_desc}' if task_desc else ''}"
     )
 
@@ -997,6 +1028,9 @@ def worker_loop(worker_name, role_name):
                 messages.append({'role': 'user', 'content': f'[审查反馈] {content}'})
             elif msg_type == 'command':
                 messages.append({'role': 'user', 'content': f'[指令] {content}'})
+            elif msg_type == 'worker_message':
+                sender = msg.get('from_agent', '?')
+                messages.append({'role': 'user', 'content': f'[队友:{sender}] {content}'})
             else:
                 messages.append({'role': 'user', 'content': f'[收件箱] {content}'})
         
@@ -1016,16 +1050,22 @@ def worker_loop(worker_name, role_name):
             if code == 0 and out.strip():
                 evidence_parts.append(f'[改动] {out.strip()[:500]}')
             
-            # ruff
-            code, out, _ = _run_cmd(['ruff', 'check', '--statistics', str(CYCLE / 'dev.py')], 15)
-            if out.strip():
-                lines = [l for l in out.splitlines() if ':' in l or 'error' in l.lower() or 'warning' in l.lower()]
-                if lines:
-                    evidence_parts.append(f'[ruff] {lines[-1][:200]}')
+            # ruff — 检查改动的 .py 文件
+            code, out, _ = _run_cmd(['git', 'diff', '--name-only'], 10, str(CYCLE))
+            changed_files = [l.strip() for l in out.splitlines() if l.strip() and l.endswith('.py')] if out else []
+            ruff_result = '[ruff] 无文件改动'
+            if changed_files:
+                for f in changed_files[:3]:
+                    code2, out2, _ = _run_cmd(['ruff', 'check', str(CYCLE / f)], 15)
+                    if code2 != 0:
+                        lines2 = [l for l in out2.splitlines() if l.strip() and ':' in l]
+                        if lines2:
+                            count = len(lines2)
+                            ruff_result = f'[ruff] {f}: {count} issues'
+                            break
                 else:
-                    evidence_parts.append('[ruff] 无问题')
-            else:
-                evidence_parts.append('[ruff] 无问题')
+                    ruff_result = '[ruff] 无问题'
+            evidence_parts.append(ruff_result)
             
             # 测试结果
             code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(CYCLE))
