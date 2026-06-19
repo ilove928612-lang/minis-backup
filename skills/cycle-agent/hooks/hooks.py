@@ -9,7 +9,11 @@ Omni-Agent Hook System — 事件驱动的安全和工作流守卫
   4. hook engine 统一加载和执行
 """
 
-import json, os, re, subprocess, sys, time
+import json
+import os
+import re
+import sys
+import time
 from pathlib import Path
 
 HOOKS_ROOT = Path(__file__).parent.resolve()
@@ -49,9 +53,7 @@ def parse_rule_file(path):
         line = line.strip()
         if line.startswith('# ') and not rule['description']:
             rule['description'] = line[2:].strip()
-        elif line.startswith('## Description'):
-            continue
-        elif line.startswith('## Message'):
+        elif line.startswith('## Description') or line.startswith('## Message'):
             continue
         elif line.startswith('## Action:'):
             action = line.split(':')[-1].strip().lower()
@@ -103,36 +105,57 @@ def handle_pretooluse():
     rules = load_rules()
     if not rules:
         return
-    
+
     # 获取将要执行的命令 (来自环境变量或 stdin)
     cmd_text = os.environ.get('OMNI_COMMAND', '')
     if not cmd_text and not sys.stdin.isatty():
         cmd_text = sys.stdin.read(2000)
-    
+
     if not cmd_text:
         return
-    
+
     hits = check_rules(cmd_text, rules)
     if not hits:
         return
-    
+
     blocked = False
     for hit in hits:
         print(f'  ⚠️  Hook [{hit["rule"]}]: {hit["message"]}')
         if hit['action'] == 'block':
             blocked = True
-    
+
     if blocked:
-        print(f'  🚫  Hook 阻止了执行 (规则设为 block)')
+        print('  🚫  Hook 阻止了执行 (规则设为 block)')
         sys.exit(99)  # 特殊退出码标识被钩子阻止
 
+
+def handle_user_prompt_submit():
+    prompt_text = ''
+    if not sys.stdin.isatty():
+        prompt_text = sys.stdin.read(5000)
+    if not prompt_text:
+        return
+    patterns = [
+        (r'(?i)(sk-[a-zA-Z0-9]{20,})', 'possible API Key (sk-...)'),
+        (r'(?i)(api_key|apikey)\s*[:=]\s*["\'][^"\']{8,}', 'possible API Key'),
+        (r'(?i)(secret|token|password)\s*[:=]\s*["\'][^"\']{8,}', 'possible secret/token/password'),
+        (r'(?i)ANGES_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|VOLC_API_KEY', 'env var with API Key'),
+    ]
+    warnings = []
+    for pattern, desc in patterns:
+        if re.search(pattern, prompt_text):
+            warnings.append(desc)
+    if warnings:
+        print('[UserPromptSubmit] WARNING: sensitive info detected:')
+        for w in warnings:
+            print(f'  - {w}')
 
 def handle_posttooluse():
     """PostToolUse 钩子：记录执行结果"""
     status = os.environ.get('OMNI_EXIT_CODE', '0')
     cmd = os.environ.get('OMNI_COMMAND', '')[:100]
     elapsed = os.environ.get('OMNI_ELAPSED', '')
-    
+
     with open(LOG_FILE, 'a') as f:
         f.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} | exit={status} | {elapsed}s | {cmd}\n')
 
@@ -156,7 +179,7 @@ def install_hook(target='dev'):
         hp.chmod(0o755)
         print(f'  ✅ Hook 已安装: {hp}')
         return
-    
+
     print(f'  Install hook for: {target}')
 
 
@@ -165,7 +188,7 @@ def status():
     config = {}
     if CONFIG_FILE.exists():
         config = json.loads(CONFIG_FILE.read_text())
-    
+
     enabled_count = 0
     for event, hooks in config.get('hooks', {}).items():
         for h in hooks:
@@ -173,15 +196,15 @@ def status():
             h_type = h.get('type', '?')
             print(f'  {event:20s} {h_name:20s} ({h_type})')
             enabled_count += 1
-    
+
     rules = load_rules()
     print(f'\n  规则文件: {len(list(RULES_DIR.glob("*.md")))} 个')
     print(f'  有效规则: {len(rules)} 条')
-    
+
     # Check handlers
     handlers = list(HANDLERS_DIR.glob('*.py')) if HANDLERS_DIR.exists() else []
     print(f'  处理器: {len(handlers)} 个')
-    
+
     # Log stats
     if LOG_FILE.exists():
         lines = len(LOG_FILE.read_text().splitlines())
@@ -192,15 +215,17 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__.strip())
         return
-    
+
     cmd = sys.argv[1]
-    
+
     if cmd in ('--help', '-h'):
         print(__doc__.strip())
     elif cmd == 'status':
         status()
     elif cmd == 'install':
         install_hook(sys.argv[2] if len(sys.argv) > 2 else 'dev')
+    elif cmd == 'userpromptsubmit':
+        handle_user_prompt_submit()
     elif cmd == 'pretooluse':
         handle_pretooluse()
     elif cmd == 'session-start':

@@ -30,6 +30,16 @@
         "timeout": 5
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "name": "sensitive-info-filter",
+        "description": "Filter sensitive information (API keys, tokens) from prompts before sending to LLM",
+        "type": "command",
+        "command": "python3 ${HOOKS_ROOT}/handlers/userpromptsubmit.py",
+        "timeout": 10,
+        "rules_dir": "${HOOKS_ROOT}/rules/"
+      }
+    ],
     "Stop": [
       {
         "name": "cleanup",
