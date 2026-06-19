@@ -26,6 +26,7 @@ Omni-Agent CLI — 统一入口
   omni dev <命令> [参数]
   omni shell
   omni help [命令]
+  omni upgrade
 """
 
 import html
@@ -3376,6 +3377,77 @@ def shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
+def cmd_upgrade(args):
+    """从 GitHub 拉取最新版本"""
+    import json as _json
+    print('📦 检查更新...')
+    
+    # 获取当前版本
+    current = None
+    v_file = Path('/var/minis/pyproject.toml')
+    if v_file.exists():
+        for line in v_file.read_text(encoding='utf-8').splitlines():
+            if line.strip().startswith('version') and '=' in line:
+                current = line.split('=')[-1].strip().strip('"').strip("'")
+    
+    if current:
+        print(f'  当前: v{current}')
+    
+    # 获取远程版本
+    r = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=str(Path('/var/minis')),
+                      capture_output=True, text=True, timeout=10)
+    remote_url = r.stdout.strip()
+    if not remote_url:
+        print('  ⚠️  没有配置远程仓库')
+        return False
+    
+    print(f'  远程: {remote_url}')
+    print()
+    
+    # Fetch 最新代码
+    print('  ⏳ 拉取最新代码...')
+    fetch = subprocess.run(['git', 'fetch', 'origin'], cwd=str(Path('/var/minis')),
+                          capture_output=True, text=True, timeout=30)
+    if fetch.returncode != 0:
+        print(f'  ❌ 拉取失败: {fetch.stderr[:200]}')
+        return False
+    
+    # 检查本地是否有未提交变更
+    status = subprocess.run(['git', 'status', '--short'], cwd=str(Path('/var/minis')),
+                          capture_output=True, text=True, timeout=10)
+    has_changes = bool(status.stdout.strip())
+    
+    # 查看远程比本地多几个提交
+    log = subprocess.run(['git', 'log', '--oneline', 'HEAD..origin/main', '--count'],
+                        cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=10)
+    behind = log.stdout.strip()
+    if behind and behind.isdigit() and int(behind) > 0:
+        print(f'  📥 远程领先 {behind} 个提交')
+        
+        if has_changes:
+            print(f'  ⚠️  本地有未提交的修改，建议先提交或暂存')
+            print(f'  → git stash 暂存, 然后重试 upgrade')
+            print(f'  → 或手动: git pull --rebase origin main')
+            return False
+        
+        print(f'  ⏳ 合并更新...')
+        merge = subprocess.run(['git', 'pull', '--rebase', 'origin', 'main'],
+                             cwd=str(Path('/var/minis')), capture_output=True, text=True, timeout=60)
+        if merge.returncode == 0:
+            print(f'  ✅ 更新成功!')
+            # 获取新版本号
+            new_log = subprocess.run(['git', 'log', '-1', '--oneline'], cwd=str(Path('/var/minis')),
+                                   capture_output=True, text=True, timeout=5)
+            print(f'  📋 最新: {new_log.stdout.strip()}')
+            return True
+        else:
+            print(f'  ❌ 更新失败: {merge.stderr[:200]}')
+            return False
+    else:
+        print(f'  ✅ 已是最新版本')
+        return True
+
+
 def dispatch(cmd, args):
     """命令分发"""
     if cmd == 'help': cmd_help(args); return True
@@ -3436,6 +3508,8 @@ def dispatch(cmd, args):
     elif cmd == 'mcp':
         subprocess.run([sys.executable, str(ROOT / 'mcp_server.py'), *args])
         return True
+    elif cmd == 'upgrade':
+        return cmd_upgrade(args)
     elif cmd == 'tool':
         subprocess.run([sys.executable, str(ROOT / 'tool.py'), *args])
         return True
