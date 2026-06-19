@@ -1504,8 +1504,8 @@ def _research_llm_call(prompt_text):
             if t and len(t) > 100:
                 return t
     finally:
-        if os.path.exists(f.name):
-            os.unlink(f.name)
+        if Path(f.name).exists():
+            Path(f.name).unlink()
     return None
 
 
@@ -2112,7 +2112,8 @@ def gen_image(
                     ts = __import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
                     with open(hp, 'a') as hf:
                         hf.write(f"{ts}|{prompt[:60].replace(chr(124),'/')}|{out_path.stat().st_size//1024}KB|{out_path.name}\n")
-                except: pass
+                except Exception:
+                    pass
                 return out_path, None
             return None, f'下载失败({out_path.stat().st_size}bytes)'
         except Exception as e:
@@ -3334,8 +3335,8 @@ def llm_enhance_prompt(prompt_text):
             if e and len(e) > 30:
                 return e
     finally:
-        if os.path.exists(f.name):
-            os.unlink(f.name)
+        if Path(f.name).exists():
+            Path(f.name).unlink()
     return None
 
 
@@ -3750,8 +3751,8 @@ Use the minimal args needed. For gen-image tasks, extract the prompt. For Chines
                 args_list = result.get('args', [])
                 return cmd, args_list
     finally:
-        if os.path.exists(f.name):
-            os.unlink(f.name)
+        if Path(f.name).exists():
+            Path(f.name).unlink()
     return 'route', [query]
 
 
