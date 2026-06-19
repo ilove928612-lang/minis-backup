@@ -11,6 +11,7 @@ Omni-Agent 项目开发工具链 — 统一管理 Minis 项目
   format         代码格式化 (ruff)
   lint           全面检查 (编译+ruff+安全)
   safety         安全扫描 (bandit)
+  typecheck      类型检查 (mypy)
   commit         智能提交 (分析变更→消息→提交)
   commit-push    提交并推送到远程
   pr             创建 Pull Request
@@ -384,7 +385,7 @@ def cmd_precommit():
     """安装 Git pre-commit 钩子"""
     hp = MINIS / '.git' / 'hooks' / 'pre-commit'
     hp.parent.mkdir(parents=True, exist_ok=True)
-    content = '#!/bin/sh\n# Omni pre-commit hook\nCHANGED_PY=$(git diff --cached --name-only --diff-filter=ACM | grep "\\.py$")\nif [ -n "$CHANGED_PY" ] && command -v ruff >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && ruff check --select=E9,F "$f" --quiet || { echo "ruff error in $f"; exit 1; }\n  done\nfi\ngit diff --cached | grep -E "(api_key|secret|token|password)" >/dev/null 2>&1 && { echo "possible secret leak"; exit 1; }\necho "pre-commit ok"\n'
+    content = '#!/bin/sh\n# Omni pre-commit hook\n# 只检查语法错误 (E9/F) 和密钥泄露。不检查安全规则 (S) 和风格问题\nCHANGED_PY=$(git diff --cached --name-only --diff-filter=ACM | grep "\\.py$")\nif [ -n "$CHANGED_PY" ] && command -v ruff >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && ruff check --select=E9,F --quiet "$f" || { echo "Syntax error in $f"; exit 1; }\n  done\nfi\nif command -v mypy >/dev/null 2>&1; then\n  for f in $CHANGED_PY; do\n    [ -f "$f" ] && mypy --no-strict-optional --ignore-missing-imports "$f" 2>/dev/null || true\n  done\nfi\ngit diff --cached | grep -E "(api_key|secret|token|password)" >/dev/null 2>&1 && { echo "Secret leak detected!"; exit 1; }\necho "pre-commit ok"\n'
     hp.write_text(content, encoding='utf-8'); hp.chmod(0o755)
     print(f'  pre-commit hook installed: {hp}')
     print('  runs: ruff + secret scan before each commit')
@@ -561,6 +562,28 @@ def cmd_safety():
             print('⚠️ bandit 输出解析失败')
     else:
         print('❌ bandit 未安装, 运行: pip install bandit')
+
+
+def cmd_typecheck():
+    """类型检查 (mypy)"""
+    if not _tool_ok('mypy'):
+        print('  mypy 未安装，运行: pip install mypy')
+        return
+    print('🔍 mypy 类型检查...')
+    files = sorted(CYCLE.glob('*.py'))
+    errors = 0
+    for f in files:
+        r = subprocess.run(['mypy', '--no-strict-optional', '--ignore-missing-imports', '--follow-imports', 'skip', str(f)],
+                          capture_output=True, text=True, timeout=30)
+        err_lines = [l for l in (r.stdout + r.stderr).splitlines() if 'error:' in l.lower() or ' Error:' in l]
+        if err_lines:
+            errors += len(err_lines)
+            for line in err_lines[:3]:
+                print(f'  {line[:120]}')
+    if errors == 0:
+        print(f'  ✅ {len(files)} 个文件, 无类型错误')
+    else:
+        print(f'  ⚠️  {errors} 个类型错误 (不影响运行)')
 
 
 def cmd_setup():
@@ -788,6 +811,7 @@ def main():
         'lint': cmd_lint,
         'format': cmd_format,
         'safety': cmd_safety,
+        'typecheck': cmd_typecheck,
         'changelog': cmd_changelog,
         'version': cmd_version,
         'feature': cmd_feature,
