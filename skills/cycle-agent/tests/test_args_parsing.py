@@ -45,11 +45,16 @@ class GenImageArgParsing(unittest.TestCase):
 
     def test_multiple_flags(self):
         """多参数组合"""
-        omni.cmd_gen_image(['cat', '--style', 'cyberpunk', '--count', '2',
-                            '--size', '1920x1080', '--quality', 'hd',
-                            '--seed', '42', '--steps', '30',
-                            '--cfg-scale', '7.5', '--negative', 'ugly',
-                            '--enhance', '--dry-run'])
+        original = omni.llm_enhance_prompt
+        omni.llm_enhance_prompt = lambda p: 'enhanced prompt'
+        try:
+            omni.cmd_gen_image(['cat', '--style', 'cyberpunk', '--count', '2',
+                                '--size', '1920x1080', '--quality', 'hd',
+                                '--seed', '42', '--steps', '30',
+                                '--cfg-scale', '7.5', '--negative', 'ugly',
+                                '--enhance', '--dry-run'])
+        finally:
+            omni.llm_enhance_prompt = original
 
     def test_negative_empty(self):
         """空 negative 不崩溃"""
@@ -77,22 +82,27 @@ class GenImageArgParsing(unittest.TestCase):
 
     def test_all_params_together(self):
         """所有参数一起传不崩溃"""
-        omni.cmd_gen_image([
-            'a beautiful sunset landscape',
-            '--style', 'anime',
-            '--count', '2',
-            '--size', '1920x1080',
-            '--aspect', '16:9',
-            '--quality', 'hd',
-            '--seed', '123',
-            '--steps', '50',
-            '--cfg-scale', '8.0',
-            '--enhance',
-            '--negative', 'blurry, low quality',
-            '--model', 'agnes-image-2.1-flash',
-            '--compare', 'ghibli,watercolor',
-            '--dry-run'
-        ])
+        original = omni.llm_enhance_prompt
+        omni.llm_enhance_prompt = lambda p: 'enhanced prompt'
+        try:
+            omni.cmd_gen_image([
+                'a beautiful sunset landscape',
+                '--style', 'anime',
+                '--count', '2',
+                '--size', '1920x1080',
+                '--aspect', '16:9',
+                '--quality', 'hd',
+                '--seed', '123',
+                '--steps', '50',
+                '--cfg-scale', '8.0',
+                '--enhance',
+                '--negative', 'blurry, low quality',
+                '--model', 'agnes-image-2.1-flash',
+                '--compare', 'ghibli,watercolor',
+                '--dry-run'
+            ])
+        finally:
+            omni.llm_enhance_prompt = original
 
 
 class GenVideoArgParsing(unittest.TestCase):
@@ -118,21 +128,31 @@ class GenVideoArgParsing(unittest.TestCase):
 
     def test_enhance_dry_run(self):
         """--enhance + --dry-run 中文 prompt"""
-        omni.cmd_gen_video(['一只奔跑的猫', '--enhance', '--dry-run'])
+        original = omni.llm_enhance_prompt
+        omni.llm_enhance_prompt = lambda p: 'enhanced video: ' + p
+        try:
+            omni.cmd_gen_video(['一只奔跑的猫', '--enhance', '--dry-run'])
+        finally:
+            omni.llm_enhance_prompt = original
 
     def test_all_video_params(self):
-        omni.cmd_gen_video([
-            'a cinematic city timelapse',
-            '--count', '1',
-            '--duration', '3',
-            '--frames', '33',
-            '--fps', '24',
-            '--size', '768x768',
-            '--aspect', '16:9',
-            '--model', 'agnes-video-v2.0',
-            '--enhance',
-            '--dry-run'
-        ])
+        original = omni.llm_enhance_prompt
+        omni.llm_enhance_prompt = lambda p: 'enhanced video'
+        try:
+            omni.cmd_gen_video([
+                'a cinematic city timelapse',
+                '--count', '1',
+                '--duration', '3',
+                '--frames', '33',
+                '--fps', '24',
+                '--size', '768x768',
+                '--aspect', '16:9',
+                '--model', 'agnes-video-v2.0',
+                '--enhance',
+                '--dry-run'
+            ])
+        finally:
+            omni.llm_enhance_prompt = original
 
 
 class DispatchAndRouting(unittest.TestCase):
