@@ -25,6 +25,7 @@ Omni-Agent CLI — 统一入口
   omni tool <工具> [参数]
   omni dev <命令> [参数]
   omni shell
+  omni help [命令]
 """
 
 import html
@@ -3377,6 +3378,7 @@ def shell_quote(s):
 
 def dispatch(cmd, args):
     """命令分发"""
+    if cmd == 'help': cmd_help(args); return True
     if cmd == 'status':
         cmd_status_impl()
         return True
@@ -3502,6 +3504,66 @@ Use the minimal args needed. For gen-image tasks, extract the prompt. For Chines
             os.unlink(f.name)
     return 'route', [query]
 
+
+
+def cmd_help(args):
+    """显示命令帮助或详细用法"""
+    if not args:
+        print(__doc__)
+        return
+    
+    topic = args[0]
+    
+    # 直接调用对应命令的 --help
+    dispatch_map = [
+        'gen-image', 'gen-video', 'generate', 'scaffold', 'exec', 'projects',
+        'inspect', 'search', 'exsearch', 'route', 'run', 'domains', 'template',
+        'phase', 'dashboard', 'status', 'scan', 'cu', 'tool', 'dev', 'mcp', 'shell'
+    ]
+    
+    if topic in dispatch_map:
+        dispatch(topic, ['--help'])
+        return
+    
+    # 分类显示
+    if topic in ('all', 'list'):
+        print('🎨 生图/视频')
+        print('  gen-image <prompt>    一键生图 (23参数/14风格/扩写/重试)')
+        print('  gen-video <prompt>    生成短视频')
+        print('  generate <目录>       项目内出图/视频')
+        print()
+        print('📋 项目工作区')
+        print('  scaffold <域> <名>    创建项目')
+        print('  exec <目录>           执行/推进项目')
+        print('  projects [--json]     项目总览')
+        print('  inspect <目录>        代码审查')
+        print()
+        print('🔍 检索/规划')
+        print('  search <关键词>       双路搜索')
+        print('  exsearch <关键词>     外部文件搜索')
+        print('  route <需求>          路由需求')
+        print('  run <需求>            执行计划')
+        print('  domains [需求]        能力域')
+        print('  template <域>         打印模板')
+        print('  phase <1-8>           阶段资产')
+        print()
+        print('📱 设备控制')
+        print('  cu <指令>             手机控制')
+        print('  tool <工具>           系统工具')
+        print()
+        print('🔧 开发')
+        print('  dev <命令>            开发工具链 (21子命令)')
+        print('  mcp [--port]           MCP 服务器')
+        print('  shell                 交互模式')
+        print()
+        print('🖥️ 系统')
+        print('  status                系统体检')
+        print('  scan                  能力扫描')
+        print('  dashboard             仪表盘')
+        return
+    
+    print(f'未知命令: {topic}')
+    print('可用: all / ' + ' / '.join(dispatch_map))
 
 def main():
     if len(sys.argv) > 1:
