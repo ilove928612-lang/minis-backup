@@ -2105,6 +2105,14 @@ def gen_image(
                 ['curl', '-s', '-o', str(out_path), image_url], capture_output=True, text=True, timeout=60
             )
             if dl_r.returncode == 0 and out_path.exists() and out_path.stat().st_size > 1000:
+                # 记录出图历史
+                try:
+                    hp = Path('/var/minis/workspace/.gen_history')
+                    hp.parent.mkdir(parents=True, exist_ok=True)
+                    ts = __import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
+                    with open(hp, 'a') as hf:
+                        hf.write(f"{ts}|{prompt[:60].replace(chr(124),'/')}|{out_path.stat().st_size//1024}KB|{out_path.name}\n")
+                except: pass
                 return out_path, None
             return None, f'下载失败({out_path.stat().st_size}bytes)'
         except Exception as e:
@@ -2325,6 +2333,7 @@ def cmd_gen_image(args):
         print('  --compare <风格列表> 多风格对比 (逗号分隔, 如 ghibli,cyberpunk,anime)')
         print('  --image <路径>      参考图片路径 (图生图/变体)')
         print('  --describe <路径>   描述图片并生成优化 prompt (无需 API)')
+        print('  --history          查看最近出图记录')
         print('  --project <目录>   输出同步到项目目录')
         print('例:')
         print('  gen-image "一只柯基"')
@@ -2332,7 +2341,22 @@ def cmd_gen_image(args):
         print('  gen-image --project 产品海报设计 --select 1')
         print('  gen-image --project 产品海报设计 --select 2 --no-enhance')
         return
+    if args[0] == '--history':
+        hist_path = Path('/var/minis/workspace/.gen_history')
+        if not hist_path.exists():
+            print('  暂无出图记录')
+            return
+        lines = hist_path.read_text(encoding='utf-8', errors='ignore').splitlines()
+        print(f'📜 最近出图记录 ({len(lines)} 条):')
+        print()
+        for line in lines[-20:]:
+            parts = line.split('|', 3)
+            if len(parts) >= 4:
+                print(f'  {parts[0][:16]:16s} {parts[1][:40]:40s} {parts[2][:20]:20s} {parts[3][:40]}')
+        return
+
     if args[0] == '--list-styles':
+
         STYLE_MAP_PRINT = {
             'ghibli': '吉卜力风, 柔暖色调, 梦幻',
             'cyberpunk': '赛博朋克, 霓虹, 高对比',
@@ -2923,7 +2947,8 @@ def gen_video(prompt, out_path, num_frames=17, frame_rate=12, width=512, height=
                 capture_output=True,
                 text=True,
                 timeout=30,
-            )
+            
+)
             if r2.returncode != 0:
                 continue
             d2 = json.loads(r2.stdout)
