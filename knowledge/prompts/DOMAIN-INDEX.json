@@ -20,7 +20,7 @@
       "name": "创意设计",
       "template": "creative-design.md",
       "default_phase": 2,
-      "keywords": ["设计", "海报", "logo", "banner", "图片", "生图", "室内", "建筑", "分镜", "creative", "design"]
+      "keywords": ["设计", "海报", "logo", "banner", "图片", "生图", "室内", "建筑", "creative", "design"]
     },
     {
       "id": "film",
