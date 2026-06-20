@@ -82,18 +82,40 @@ def scan_skills():
     return registry
 
 def recommend_skills(registry, task_title, task_desc):
-    """根据任务推荐技能"""
+    """根据任务推荐技能。支持中英文关键词和技能名显式匹配。"""
     text = (task_title + ' ' + task_desc).lower()
     scored = []
+
+    semantic_map = {
+        'systematic-debugging': ['bug', 'debug', 'failure', 'failing', '失败', '报错', '异常', '修复', '调试'],
+        'test-driven-development': ['test', 'tests', 'tdd', '测试', '单元测试', '回归'],
+        'verification-before-completion': ['verify', 'verification', 'check', '确认', '验证', '通过'],
+        'requesting-code-review': ['review', 'code review', '审查', '审核', '评审'],
+        'subagent-driven-development': ['subagent', 'agent', '并行', '团队', '多任务'],
+        'dispatching-parallel-agents': ['parallel', 'concurrent', '并行', '多个任务'],
+        'using-git-worktrees': ['worktree', 'branch', '分支', '隔离'],
+        'writing-plans': ['plan', 'planning', '计划', '规划'],
+    }
+
     for s in registry.values():
-        score = 0
+        score = 0.0
+        name = s['name'].lower()
+        desc = s['description'].lower()
+        # 技能名直接命中
+        if name in text:
+            score += 0.8
+        # frontmatter triggers
         for t in s.get('triggers', []):
-            if t.lower() in text:
+            if t and t.lower() in text:
                 score += 0.6
-        keywords = s['description'].lower()
-        for kw in text.split():
-            if len(kw) > 1 and kw in keywords:
-                score += 0.2
+        # 描述/任务词交叉
+        for kw in re.findall(r'[a-zA-Z0-9_\-]+|[\u4e00-\u9fff]+', text):
+            if len(kw) > 1 and kw in desc:
+                score += 0.15
+        # 语义映射
+        for skill_name, kws in semantic_map.items():
+            if name == skill_name and any(kw in text for kw in kws):
+                score += 0.7
         if score > 0:
             scored.append((s, min(score, 1.0)))
     scored.sort(key=lambda x: -x[1])

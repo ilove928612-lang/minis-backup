@@ -49,6 +49,25 @@ reviewer -> coder-b: 这里职责边界不对
 - 连续多次 bash 且无 write/edit 时自动完成。
 - Worker 最多 5 次工具调用后提交，避免无限探索。
 
+## 稳定性测试
+
+核心机制覆盖在 `tests/test_team_engine.py`：
+
+- MessageBus 发送/消费
+- Task 持久化（role / skill_name）
+- 角色权限工具过滤（read_only 无 write/edit）
+- Skill 推荐关键词匹配
+- 架构审查 no-diff 快速通过
+- Worker bash 工具执行
+
+运行：
+
+```bash
+cd /var/minis/skills/cycle-agent
+python3 -m unittest tests.test_team_engine -v
+python3 -m unittest discover -s tests -q
+```
+
 ## 技能调度
 
 启动时扫描 `superpowers*/skills/*/SKILL.md`，约 25 个技能。主脑规划时可推荐技能，Worker 接任务时加载技能内容到 prompt。
