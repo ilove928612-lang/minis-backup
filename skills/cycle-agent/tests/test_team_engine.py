@@ -40,11 +40,14 @@ class TeamEngineCoreTests(unittest.TestCase):
         self.assertEqual(msgs[0]["msg_type"], "worker_message")
         self.assertEqual(bus.read_inbox("coder-a"), [])
 
-    def test_task_persistence_with_role_and_skill(self):
-        task = team_engine.create_task("写测试", "补测试", role="tester", skill_name="test-driven-development")
+    def test_task_persistence_with_role_skill_and_type(self):
+        task = team_engine.create_task(
+            "写测试", "补测试", role="tester", skill_name="test-driven-development", task_type="test"
+        )
         loaded = team_engine.load_task(task.id)
         self.assertEqual(loaded.role, "tester")
         self.assertEqual(loaded.skill_name, "test-driven-development")
+        self.assertEqual(loaded.task_type, "test")
         self.assertEqual(loaded.status, "pending")
 
     def test_worker_tools_read_only_have_no_write_or_edit(self):
@@ -75,6 +78,15 @@ class TeamEngineCoreTests(unittest.TestCase):
             result = team_engine.audit_architecture("无改动任务", "没有代码改动")
         self.assertEqual(result["score"], 100)
         self.assertEqual(result["issues"], [])
+
+    def test_info_task_full_audit_does_not_require_diff(self):
+        task = team_engine.create_task("统计行数", "统计 dev.py 行数", role="coder", task_type="info")
+        task.result_summary = "dev.py 总行数为 1200。证据: wc -l dev.py -> 1200 dev.py"
+        with patch.object(team_engine, "audit_technical", return_value={"score": 100, "issues": [], "tests": "Ran 1 test"}), \
+             patch.object(team_engine, "llm", return_value='{"score": 95, "issues": [], "summary": "已完成"}'):
+            result = team_engine.run_full_audit(task)
+        self.assertTrue(result["passed"])
+        self.assertGreaterEqual(result["total_score"], 90)
 
     def test_worker_execute_tool_bash(self):
         result = team_engine._worker_execute_tool("bash", {"command": "echo team_engine_test"})

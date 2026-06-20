@@ -139,6 +139,7 @@ class Task:
     assigned_to: str | None = None
     role: str = ''              # 推荐角色
     skill_name: str = ''        # 推荐技能
+    task_type: str = 'code'     # code|test|review|security|docs|info
     spec_score: int = 0
     quality_score: int = 0
     security_score: int = 0
@@ -212,10 +213,10 @@ def list_tasks(status=''):
             continue
     return tasks
 
-def create_task(title, description, role='', skill_name=''):
+def create_task(title, description, role='', skill_name='', task_type='code'):
     task = Task(id=f'task_{int(time.time())}_{random.randint(0,9999):04d}',
                 title=title, description=description, role=role,
-                skill_name=skill_name, status='pending',
+                skill_name=skill_name, task_type=task_type, status='pending',
                 created_at=datetime.now().isoformat(), updated_at=datetime.now().isoformat())
     save_task(task)
     return task
@@ -984,10 +985,49 @@ def audit_architecture(task_title: str, task_desc: str) -> dict:
 # ── 综合审计 ─────────────────────────────────────────────
 
 def run_full_audit(task: Task) -> dict:
-    """运行全部 4 维审计，返回综合结果"""
+    """运行审计。code/test/docs 用完整5维；info/review/security 用轻量完成度审计。"""
     print(f'\n  ═══════════════════════════')
-    print(f'  多维审核: {task.title}')
+    print(f'  多维审核: {task.title} <{task.task_type}>')
     print(f'  ═══════════════════════════')
+
+    # 信息/只读类任务不要求代码 diff，避免误判“未修改代码”
+    if task.task_type in ('info', 'review', 'security'):
+        technical = audit_technical()
+        prompt = f"""你是任务完成度审查员。判断该只读/信息型任务是否完成。
+
+任务: {task.title}
+描述: {task.description}
+Worker 提交:
+{task.result_summary[:3000]}
+
+这类任务不要求修改代码。只检查：
+1. 是否回答/完成了任务要求
+2. 是否有基本证据（命令输出、测试结果、文件读取等）
+3. 是否胡编或缺关键信息
+
+输出 JSON：{{"score":0-100,"issues":[{{"severity":"critical|important|minor","what":"问题"}}],"summary":"结论"}}
+"""
+        resp = llm(prompt, '只输出 JSON。')
+        try:
+            m = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', resp, re.DOTALL)
+            complete = json.loads(m.group(1)) if m else json.loads(resp[resp.find('{'):resp.rfind('}')+1])
+        except Exception:
+            complete = {'score': 70, 'issues': [{'severity':'minor','what':'完成度审查解析失败'}], 'summary':'parse error'}
+        total_score = int(complete['score'] * 0.70 + technical['score'] * 0.30)
+        report = f"# 审计报告: {task.title}\n\n## 类型\n{task.task_type}\n\n## 综合评分\n{total_score}/100\n\n## 完成度\n{json.dumps(complete, ensure_ascii=False, indent=2)}\n\n## 技术检查\n{json.dumps(technical, ensure_ascii=False, indent=2)}\n"
+        report_path = AUDIT_DIR / f'audit_{task.id}_{int(time.time())}.md'
+        report_path.write_text(report)
+        print(f'  [信息型审计] 完成度: {complete["score"]}/100, 技术: {technical["score"]}/100, 综合: {total_score}/100')
+        return {
+            'total_score': total_score,
+            'spec': {'score': complete['score'], 'issues': complete.get('issues', [])},
+            'quality': {'score': complete['score'], 'issues': complete.get('issues', [])},
+            'security': {'score': 100, 'issues': []},
+            'technical': technical,
+            'architecture': {'score': 100, 'issues': []},
+            'report_path': str(report_path),
+            'passed': total_score >= 80,
+        }
     
     # 1. Spec Compliance
     print(f'  [1/4] Spec 合规审查...')
@@ -1244,7 +1284,17 @@ def orchestrator_loop(goal, max_rounds=20):
 项目文件:
 {file_context}
 
-输出 JSON 格式的任务规划，每任务包含 title, description, role（最适合的角色名）, skill（匹配的技能名，可选）。只输出纯 JSON 数组，不要 Markdown 代码块和额外文字。"""
+输出 JSON 格式的任务规划，每任务包含 title, description, role（最适合的角色名）, task_type, skill（匹配的技能名，可选）。
+
+task_type 只能是：
+- code: 需要修改代码
+- test: 编写/运行测试
+- review: 只读审查
+- security: 安全审计
+- docs: 文档修改
+- info: 信息查询/统计/解释，不要求改代码
+
+只输出纯 JSON 数组，不要 Markdown 代码块和额外文字。"""
     
     plan_resp = llm(plan_prompt, '你是一个技术主管。只输出 JSON 数组，不要其他任何内容。')
     print(f'  [规划] 📋 {plan_resp[:500]}')
@@ -1263,16 +1313,18 @@ def orchestrator_loop(goal, max_rounds=20):
     
     task_objs = []
     for t in tasks:
-        task = create_task(t.get('title', '子任务'), t.get('description', ''), t.get('role', ''), t.get('skill', ''))
+        task = create_task(t.get('title', '子任务'), t.get('description', ''),
+                           t.get('role', ''), t.get('skill', ''), t.get('task_type', 'code'))
         task_objs.append(task)
         role_str = f' [{t.get("role","")}]' if t.get('role') else ''
+        type_str = f' <{t.get("task_type", "code")}>'
         skill_str = f' 🎯{t.get("skill","")}' if t.get('skill') else ''
-        print(f'  [任务] 📌 {task.id}: {task.title}{role_str}{skill_str}')
+        print(f'  [任务] 📌 {task.id}: {task.title}{role_str}{type_str}{skill_str}')
     
     # GSD Plan: 写入计划文档
     plan_doc = f"""# 执行计划\n\n## 目标\n{goal}\n\n## 任务分解\n"""
     for t in task_objs:
-        plan_doc += f"\n### {t.title}\n- 角色: {t.role or 'coder'}\n- 描述: {t.description[:200]}\n"
+        plan_doc += f"\n### {t.title}\n- 类型: {t.task_type}\n- 角色: {t.role or 'coder'}\n- 技能: {t.skill_name or '无'}\n- 描述: {t.description[:200]}\n"
     plan_path = REPORTS_DIR / f'plan_{int(time.time())}.md'
     plan_path.write_text(plan_doc)
     print(f'  [计划] 📄 计划文档: {plan_path}')
@@ -1282,8 +1334,9 @@ def orchestrator_loop(goal, max_rounds=20):
     print(f'  计划已生成，共 {len(task_objs)} 个任务')
     for t in task_objs:
         role_str = f'[{t.role}]' if t.role else ''
+        type_str = f'<{t.task_type}>'
         skill_str = f'🎯{t.skill_name}' if t.skill_name else ''
-        print(f'    📌 {t.title} {role_str} {skill_str}')
+        print(f'    📌 {t.title} {role_str} {type_str} {skill_str}')
     print(f'\n  输入 y 确认执行，输入 n 取消，输入 r 重新规划')
     try:
         if sys.stdin.isatty():
@@ -1416,6 +1469,7 @@ def orchestrator_loop(goal, max_rounds=20):
             for t in list_tasks():
                 icon = {'completed':'✅','failed':'❌','rework':'🔄','review':'📋','in_progress':'🔧','pending':'⏳'}
                 report += f'\n### {icon.get(t.status,"❓")} {t.title}\n'
+                report += f'- 类型: {t.task_type}\n'
                 report += f'- 状态: {t.status}, 得分: 综合(Spec:{t.spec_score}/质量:{t.quality_score}/安全:{t.security_score}/技术:{t.technical_score})\n'
                 report += f'- 退回: {t.rework_count}次\n'
                 if t.audit_report: report += f'- 报告: {t.audit_report}\n'
