@@ -162,6 +162,7 @@ class MessageBus:
         return msgs
 
 BUS = MessageBus()
+TASK_LOCK = threading.Lock()
 
 # ══════════════════════════════════════════════════════════
 # Task 系统
@@ -912,6 +913,52 @@ def audit_technical() -> dict:
     
     return {'score': score, 'issues': issues, 'tests': test_summary, 'tests_pass': tests_pass, 'ruff_count': ruff_issues}
 
+# ── 5. Architecture Review (主脑级全局审查) ──────────────
+
+def audit_architecture(task_title: str, task_desc: str) -> dict:
+    """审计：架构一致性和跨文件影响"""
+    code, diff, _ = _run_cmd(['git', 'diff', '--unified=8'], 15, str(CYCLE))
+    code2, stat, _ = _run_cmd(['git', 'diff', '--stat'], 10, str(CYCLE))
+    if not diff.strip():
+        return {'score': 100, 'issues': [], 'summary': '无代码改动，无架构影响'}
+
+    prompt = f"""你是主脑架构审查员。你的职责不是查格式，而是看这次改动是否破坏系统设计。
+
+## 任务
+{task_title}
+{task_desc}
+
+## diff stat
+{stat[:2000]}
+
+## diff
+```diff
+{diff[:25000]}
+```
+
+## 审查重点
+1. 跨文件一致性：接口改了，调用方是否同步？
+2. 职责边界：是否把不相关逻辑塞进错误模块？
+3. 隐性副作用：是否影响 CLI/测试/配置/记忆/权限？
+4. 可回滚性：改动是否局部、可解释？
+5. 与任务关系：是否偏离任务目标，做了无关重构？
+
+输出 JSON：
+{{
+  "score": 0-100,
+  "issues": [{{"severity":"critical|important|minor", "file":"file:line", "what":"问题", "why":"影响"}}],
+  "summary": "一句话结论"
+}}
+"""
+    resp = llm(prompt, '你是资深架构审查员。只输出 JSON。')
+    try:
+        m = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', resp, re.DOTALL)
+        if m: return json.loads(m.group(1))
+        s = resp.find('{'); e = resp.rfind('}') + 1
+        return json.loads(resp[s:e]) if s >= 0 and e > s else {'score': 70, 'issues': [], 'summary': '解析失败'}
+    except Exception:
+        return {'score': 70, 'issues': [{'severity': 'minor', 'what': '架构审查结果解析失败'}], 'summary': 'parse error'}
+
 # ── 综合审计 ─────────────────────────────────────────────
 
 def run_full_audit(task: Task) -> dict:
@@ -947,21 +994,30 @@ def run_full_audit(task: Task) -> dict:
         print(f'    ⚠️  [{i["severity"]}] {i["what"][:80]}')
     
     # 4. Technical
-    print(f'  [4/4] 静态检查...')
+    print(f'  [4/5] 静态检查...')
     technical = audit_technical()
     print(f'    → 得分: {technical["score"]}/100')
     if technical.get('tests'): print(f'    📊 {technical["tests"]}')
     
+    # 5. Architecture
+    print(f'  [5/5] 主脑架构审查...')
+    architecture = audit_architecture(task.title, task.description)
+    print(f'    → 得分: {architecture["score"]}/100')
+    for i in architecture.get('issues', [])[:2]:
+        print(f'    ⚠️  [{i.get("severity", "?")}] {i.get("what", "")[:80]}')
+    
     # 综合评分 (加权)
-    total_score = int(spec['score'] * 0.30 + quality['score'] * 0.25 +
-                     security['score'] * 0.20 + technical['score'] * 0.25)
+    total_score = int(spec['score'] * 0.25 + quality['score'] * 0.20 +
+                     security['score'] * 0.20 + technical['score'] * 0.20 +
+                     architecture['score'] * 0.15)
     
     print(f'  ─────────────────────────')
     print(f'  综合: {total_score}/100')
-    print(f'    Spec: {spec["score"]} (30%)')
-    print(f'    质量: {quality["score"]} (25%)')
+    print(f'    Spec: {spec["score"]} (25%)')
+    print(f'    质量: {quality["score"]} (20%)')
     print(f'    安全: {security["score"]} (20%)')
-    print(f'    技术: {technical["score"]} (25%)')
+    print(f'    技术: {technical["score"]} (20%)')
+    print(f'    架构: {architecture["score"]} (15%)')
     
     # 生成审计报告
     report = f"""# 审计报告: {task.title}
@@ -970,10 +1026,11 @@ def run_full_audit(task: Task) -> dict:
 
 | 维度 | 得分 | 权重 | 评定 |
 |------|------|------|------|
-| Spec合规 | {spec['score']}/100 | 30% | {'✅' if spec['score'] >= 80 else '❌'} |
-| 代码质量 | {quality['score']}/100 | 25% | {'✅' if quality['score'] >= 80 else '❌'} |
+| Spec合规 | {spec['score']}/100 | 25% | {'✅' if spec['score'] >= 80 else '❌'} |
+| 代码质量 | {quality['score']}/100 | 20% | {'✅' if quality['score'] >= 80 else '❌'} |
 | 安全审计 | {security['score']}/100 | 20% | {'✅' if security['score'] >= 80 else '❌'} |
-| 技术检查 | {technical['score']}/100 | 25% | {'✅' if technical['score'] >= 80 else '❌'} |
+| 技术检查 | {technical['score']}/100 | 20% | {'✅' if technical['score'] >= 80 else '❌'} |
+| 架构审查 | {architecture['score']}/100 | 15% | {'✅' if architecture['score'] >= 80 else '❌'} |
 
 ## Spec 合规审查
 {json.dumps(spec, indent=2, ensure_ascii=False)[:1000]}
@@ -986,6 +1043,9 @@ def run_full_audit(task: Task) -> dict:
 
 ## 技术检查
 {json.dumps(technical, indent=2, ensure_ascii=False)[:500]}
+
+## 架构审查
+{json.dumps(architecture, indent=2, ensure_ascii=False)[:1000]}
 """
     
     report_path = AUDIT_DIR / f'audit_{task.id}_{int(time.time())}.md'
@@ -997,8 +1057,9 @@ def run_full_audit(task: Task) -> dict:
         'quality': quality,
         'security': security,
         'technical': technical,
+        'architecture': architecture,
         'report_path': str(report_path),
-        'passed': total_score >= 80 and spec['score'] >= 70 and quality['score'] >= 70
+        'passed': total_score >= 80 and spec['score'] >= 70 and quality['score'] >= 70 and architecture['score'] >= 70
     }
 
 # ══════════════════════════════════════════════════════════
@@ -1086,22 +1147,25 @@ def worker_loop(worker_name, role_name):
             print(f'  [{worker_name}] 📤 提交审查: {current.title}')
             messages = [{'role': 'user', 'content': f'{worker_name} 就绪'}]
         else:
-            # 认领新任务 — 只认领匹配自己角色的任务
-            pending = list_tasks('pending')
-            rework = list_tasks('rework')
-            # 过滤：优先认领 role 匹配自己的任务
-            my_pending = [t for t in pending if t.role == role_name]
-            my_rework = [t for t in rework if t.role == role_name or not t.role]
-            any_pending = [t for t in pending if not t.role] if not my_pending else []
-            any_rework = [t for t in rework if not t.role] if not my_rework else []
+            # 认领新任务 — 只认领匹配自己角色的任务（加锁避免双抢）
+            with TASK_LOCK:
+                pending = list_tasks('pending')
+                rework = list_tasks('rework')
+                my_pending = [t for t in pending if t.role == role_name]
+                my_rework = [t for t in rework if t.role == role_name or not t.role]
+                any_pending = [t for t in pending if not t.role] if not my_pending else []
+                any_rework = [t for t in rework if not t.role] if not my_rework else []
+                claimable = my_pending + my_rework + any_pending + any_rework
+                if claimable:
+                    t = claimable[0]
+                    t.status = 'in_progress'
+                    t.assigned_to = worker_name
+                    t.updated_at = datetime.now().isoformat()
+                    save_task(t)
+                else:
+                    t = None
             
-            claimable = my_pending + my_rework + any_pending + any_rework
-            if claimable:
-                t = claimable[0]
-                t.status = 'in_progress'
-                t.assigned_to = worker_name
-                t.updated_at = datetime.now().isoformat()
-                save_task(t)
+            if t:
                 BUS.send(worker_name, 'orchestrator', f'认领 {t.id}: {t.title}', 'progress', t.id)
                 
                 # 按角色 + 技能生成 system prompt
@@ -1200,7 +1264,11 @@ def orchestrator_loop(goal, max_rounds=20):
         print(f'    📌 {t.title} {role_str} {skill_str}')
     print(f'\n  输入 y 确认执行，输入 n 取消，输入 r 重新规划')
     try:
-        choice = input('  >> ').strip().lower()
+        if sys.stdin.isatty():
+            choice = input('  >> ').strip().lower()
+        else:
+            choice = 'y'
+            print('  >> y (auto)')
         if choice in ('n', 'no', 'q', 'quit'):
             print(f'\n  ⛔ 已取消')
             return
@@ -1241,6 +1309,7 @@ def orchestrator_loop(goal, max_rounds=20):
                     task.quality_score = audit_result['quality']['score']
                     task.security_score = audit_result['security']['score']
                     task.technical_score = audit_result['technical']['score']
+                    # architecture 分数暂记入 audit_feedback/report，不单独持久化字段
                     task.audit_feedback = '✅ 全部通过'
                     task.audit_report = audit_result['report_path']
                     task.updated_at = datetime.now().isoformat()
@@ -1365,7 +1434,7 @@ def orchestrator_loop(goal, max_rounds=20):
 # CLI
 # ══════════════════════════════════════════════════════════
 
-def start_team(goal):
+def start_team(goal, rounds=20):
     # 清理上次运行的残留数据
     if TEAM_DIR.exists():
         shutil.rmtree(str(TEAM_DIR))
@@ -1392,7 +1461,7 @@ def start_team(goal):
         role_label = WORKER_ROLES.get(role_name, {}).get('label', role_name)
         print(f'  [启动] 🤖 {name} ({role_label})')
     time.sleep(1)
-    orchestrator_loop(goal)
+    orchestrator_loop(goal, rounds)
     print('\n  结束。')
 
 if __name__ == '__main__':
@@ -1405,4 +1474,4 @@ if __name__ == '__main__':
         print('team_engine.py <目标> [--rounds N]')
         print('例: team_engine.py "优化代码质量"')
         raise SystemExit(0)
-    start_team(a.goal)
+    start_team(a.goal, a.rounds)
