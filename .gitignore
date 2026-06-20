@@ -25,3 +25,11 @@ workspace/
 shared/chat_history.json
 shared/compression_log.jsonl
 shared/context_compression_state.json
+
+# Minis 运行产物
+browser/
+offloads/
+skills/cycle-agent/.team/
+
+# 每日记忆日志（由运行时维护，不作为代码提交）
+memory/2026-*.md

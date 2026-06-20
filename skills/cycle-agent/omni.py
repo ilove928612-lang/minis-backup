@@ -24,6 +24,8 @@ Omni-Agent CLI — 统一入口
   omni mcp [--port 8080 | call <工具> | list]
   omni tool <工具> [参数]
   omni dev <命令> [参数]
+  omni run-loop <目标>
+  omni team <目标> [--rounds N]
   omni shell
   omni help [命令]
   omni upgrade
@@ -3825,6 +3827,8 @@ def cmd_help(args):
         print()
         print('🔧 开发')
         print('  dev <命令>            开发工具链 (21子命令)')
+        print('  run-loop <目标>        单Agent自循环审计/修复')
+        print('  team <目标>            多Agent团队协作(GSD+5维审计)')
         print('  mcp [--port]           MCP 服务器')
         print('  shell                 交互模式')
         print()
