@@ -19,6 +19,7 @@ import subprocess, sys, json, os, time, random, re, threading, shutil
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
+from typing import Any, Optional
 
 # 导入最终审计引擎与权限模块
 from loop_engine import run_loop as final_audit, Tethers
@@ -33,6 +34,7 @@ TASKS_DIR = TEAM_DIR / 'tasks'
 MAILBOX_DIR = TEAM_DIR / 'mailboxes'
 REPORTS_DIR = TEAM_DIR / 'reports'
 AUDIT_DIR = TEAM_DIR / 'audits'
+ISSUES_DIR = TEAM_DIR / 'issues'
 
 # ══════════════════════════════════════════════════════════
 # SkillRegistry — 扫描并调度 SKILL.md 工作流
@@ -165,6 +167,66 @@ class Message:
     content: str
     task_id: str = ''
     ts: float = 0.0
+
+@dataclass
+class StructuredIssue:
+    """结构化问题 — 可被 Worker 精确解析和执行。"""
+    dimension: str               # spec|quality|security|technical|architecture
+    severity: str                # critical|important|minor
+    description: str             # 问题描述
+    file: str = ''               # 涉及文件（可选）
+    line: int = 0                # 行号（可选）
+    suggested_fix: str = ''      # 修复建议（可选）
+    auto_fixable: bool = False   # 是否可自动修复
+
+
+def extract_issues(audit_result: dict) -> list[StructuredIssue]:
+    """从审计结果提取结构化问题列表。"""
+    issues = []
+    for dim in ['spec', 'quality', 'security', 'technical', 'architecture']:
+        dim_data = audit_result.get(dim, {})
+        dim_score = dim_data.get('score', 100)
+        if dim_score >= 80:
+            continue
+        for i in dim_data.get('issues', []):
+            description = i.get('what', '') or i.get('description', '')
+            file = i.get('file', '')
+            line = i.get('line', 0)
+            suggested_fix = i.get('fix', '') or i.get('suggested_fix', '')
+            auto_fixable = i.get('auto_fixable', False)
+            issues.append(StructuredIssue(
+                dimension=dim,
+                severity=i.get('severity', 'minor'),
+                description=description,
+                file=file,
+                line=line,
+                suggested_fix=suggested_fix,
+                auto_fixable=auto_fixable,
+            ))
+    return issues
+
+
+def format_issues_for_worker(issues: list[StructuredIssue]) -> str:
+    """将结构化问题格式化为 Worker 友好的文本。"""
+    if not issues:
+        return '无具体问题，请检查综合评分。'
+    parts = ['📋 退回修复清单：']
+    for idx, issue in enumerate(issues, 1):
+        loc = f' [{issue.file}' + (f':{issue.line}' if issue.line else '') + ']' if issue.file else ''
+        fix = f'\n   → 建议: {issue.suggested_fix}' if issue.suggested_fix else ''
+        auto = ' [可自动修复]' if issue.auto_fixable else ''
+        parts.append(f'\n{idx}. [{issue.severity.upper()}] {issue.dimension.upper()}{loc}{auto}')
+        parts.append(f'   {issue.description}{fix}')
+    return '\n'.join(parts)
+
+
+def save_structured_issues(issues: list[StructuredIssue], task_id: str) -> str:
+    """保存结构化问题到 JSON 文件，返回路径。"""
+    path = ISSUES_DIR / f'{task_id}.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = [asdict(i) for i in issues]
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    return str(path)
 
 # ══════════════════════════════════════════════════════════
 # MessageBus
@@ -1596,7 +1658,7 @@ task_type 只能是：
                                  f'❌ 退回 {task.rework_count} 次终止', 'audit_result', task_id)
                         print(f'  [审核] ❌ 退回 {task.rework_count} 次终止')
                     else:
-                        # 退回，附上具体问题
+                        # 退回，附上结构化问题
                         task.status = 'rework'
                         task.spec_score = audit_result['spec']['score']
                         task.quality_score = audit_result['quality']['score']
@@ -1607,31 +1669,13 @@ task_type 只能是：
                         task.updated_at = datetime.now().isoformat()
                         save_task(task)
                         
-                        # 精确反馈各维度问题
-                        feedback_parts = []
-                        if audit_result['spec']['score'] < 80:
-                            s = audit_result['spec']
-                            m = s.get('missing', [])
-                            e = s.get('extra', []) 
-                            if m: feedback_parts.append(f'Spec缺: {", ".join(m[:2])}')
-                            if e: feedback_parts.append(f'Spec多: {", ".join(e[:2])}')
-                        if audit_result['quality']['score'] < 80:
-                            q = audit_result['quality']
-                            i = [x['what'] for x in q.get('issues', [])[:2]]
-                            if i: feedback_parts.append(f'质量: {"; ".join(i)}')
-                        if audit_result['security']['score'] < 80:
-                            se = audit_result['security']
-                            si = [x['what'] for x in se.get('issues', [])[:2]]
-                            if si: feedback_parts.append(f'安全: {"; ".join(si)}')
-                        if audit_result['technical']['score'] < 80:
-                            t = audit_result['technical']
-                            if not t.get('tests_pass', True):
-                                feedback_parts.append(f'测试失败: {t.get("tests","")}')
-                        
-                        feedback = '\n'.join(feedback_parts) if feedback_parts else f'综合 {audit_result["total_score"]}/100 不达标'
+                        # 提取结构化问题并保存
+                        structured_issues = extract_issues(audit_result)
+                        issues_path = save_structured_issues(structured_issues, task.id)
+                        feedback = format_issues_for_worker(structured_issues)
                         
                         BUS.send('orchestrator', msg.get('from_agent',''),
-                                 f'🔄 退回重做 (第 {task.rework_count} 次)\n{feedback}',
+                                 f'🔄 退回重做 (第 {task.rework_count} 次)\n难题单: {issues_path}\n{feedback}',
                                  'audit_result', task_id)
                         stalled = 0
                         print(f'  [审核] 🔄 退回重做 (第 {task.rework_count} 次)')
