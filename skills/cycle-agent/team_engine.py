@@ -228,6 +228,101 @@ def save_structured_issues(issues: list[StructuredIssue], task_id: str) -> str:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
     return str(path)
 
+
+# ══════════════════════════════════════════════════════════
+# Ship 阶段 — 报告生成与 Changelog
+# ══════════════════════════════════════════════════════════
+
+CHANGELOG_PATH = CYCLE / 'CHANGELOG.md'
+
+
+def generate_ship_report(task: Task, audit_result: dict) -> str:
+    """生成任务 Ship 报告，写入 .team/reports/ship_{task_id}.md。"""
+    # 收集 git 差异
+    diff_stat = ''
+    try:
+        r = subprocess.run(['git', 'diff', 'HEAD', '--stat'], capture_output=True, text=True, timeout=15, cwd=str(CYCLE))
+        diff_stat = r.stdout.strip()[:1000]
+    except Exception:
+        diff_stat = '(diff 获取失败)'
+
+    report = f"""# 🚢 Ship 报告: {task.title}
+
+**任务 ID**: {task.id}
+**类型**: {task.task_type}
+**角色**: {task.role or 'coder'}
+**完成时间**: {datetime.now().isoformat()}
+
+## 审计评分
+
+| 维度 | 得分 |
+|---|---|
+| Spec | {audit_result['spec']['score']}/100 |
+| 质量 | {audit_result['quality']['score']}/100 |
+| 安全 | {audit_result['security']['score']}/100 |
+| 技术 | {audit_result['technical']['score']}/100 |
+| **综合** | **{audit_result['total_score']}/100** |
+
+## 变更统计
+
+```
+{diff_stat}
+```
+
+## 任务描述
+
+{task.description or '(无描述)'}
+
+## 结果摘要
+
+{task.result_summary[:2000] if task.result_summary else '(无摘要)'}
+
+---
+
+*自动生成 by Team Engine Ship Phase*
+"""
+    path = REPORTS_DIR / f'ship_{task.id}_{int(time.time())}.md'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(report)
+    print(f'  [Ship] 📄 报告: {path}')
+    return str(path)
+
+
+def append_to_changelog(task: Task, audit_result: dict) -> str:
+    """追加 changelog 条目到 CHANGELOG.md。"""
+    diff_stat = ''
+    try:
+        r = subprocess.run(['git', 'diff', 'HEAD', '--stat'], capture_output=True, text=True, timeout=15, cwd=str(CYCLE))
+        diff_stat = r.stdout.strip()
+    except Exception:
+        diff_stat = ''
+    
+    # 提取改动的文件名摘要
+    changed_files = []
+    for line in diff_stat.splitlines():
+        fname = line.split('|')[0].strip() if '|' in line else line.strip()
+        if fname:
+            changed_files.append(fname)
+    files_summary = ', '.join(changed_files[:5]) if changed_files else '(无文件变更)'
+    
+    entry = f"""
+### [{task.task_type.upper()}] {task.title} ({datetime.now().strftime('%Y-%m-%d %H:%M')})
+
+- **任务**: {task.id}
+- **综合评分**: {audit_result['total_score']}/100
+- **改动文件**: {files_summary}
+- **摘要**: {task.result_summary[:200] if task.result_summary else '(无摘要)'}
+"""
+    try:
+        with open(str(CHANGELOG_PATH), 'a', encoding='utf-8') as f:
+            f.write(entry)
+        print(f'  [Ship] 📝 Changelog: {CHANGELOG_PATH}')
+        return str(CHANGELOG_PATH)
+    except Exception as e:
+        print(f'  [Ship] ⚠️ Changelog 写入失败: {e}')
+        return ''
+
+
 # ══════════════════════════════════════════════════════════
 # MessageBus
 # ══════════════════════════════════════════════════════════
@@ -1627,6 +1722,11 @@ task_type 只能是：
                             WORKTREE.discard(task.id)
                         except Exception as e:
                             print(f'  [合并] ⚠️ {task.id}: {e}')
+                    
+                    # Ship: 生成 changelog + 报告
+                    ship_report = generate_ship_report(task, audit_result)
+                    changelog_path = append_to_changelog(task, audit_result)
+                    
                     task.status = 'completed'
                     task.spec_score = audit_result['spec']['score']
                     task.quality_score = audit_result['quality']['score']
@@ -1641,6 +1741,7 @@ task_type 只能是：
                     BUS.send('orchestrator', msg.get('from_agent',''),
                              f'✅ 全部通过! 综合 {audit_result["total_score"]}/100', 'audit_result', task_id)
                     print(f'  [审核] ✅ 全部通过!')
+                    print(f'  [Ship] 🚢 {task.id} 进入 Ship 阶段')
                 else:
                     task.rework_count += 1
                     if task.rework_count >= task.max_rework:
