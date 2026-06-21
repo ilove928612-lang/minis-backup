@@ -26,6 +26,7 @@ from loop_engine import run_loop as final_audit, Tethers
 from team_permissions import check_bash_permission, check_tool_permission
 from team_mutation_log import MutationLog
 from team_worktree import WorktreeManager
+from team_stats import TeamStatsCollector
 
 BASE = Path('/var/minis')
 CYCLE = BASE / 'skills' / 'cycle-agent'
@@ -349,6 +350,7 @@ BUS = MessageBus()
 MUTATION_LOG = MutationLog(CYCLE / '.team' / 'mutation_log.json')
 WORKTREE = WorktreeManager(CYCLE)
 _WORKER_WT: dict[str, str] = {}  # worker_name → task_id (有 worktree 的)
+TEAM_STATS = TeamStatsCollector(CYCLE / '.team' / 'stats')
 TASK_LOCK = threading.Lock()
 
 # ══════════════════════════════════════════════════════════
@@ -507,18 +509,21 @@ def llm(prompt, system='', model='ark-code-latest'):
         return choice.get('message', {}).get('content', '') or ''
     return 'LLM_ERROR'
 
-def _llm_request(user_msg, system='', model='ark-code-latest', tools=None, max_tokens=8192, temperature=0.15):
-    """带工具的 LLM 请求"""
+def _llm_request(user_msg, system='', model='ark-code-latest', tools=None, max_tokens=8192, temperature=0.15, worker_name=''):
+    """带工具的 LLM 请求（含统计埋桩）"""
+    t0 = time.time()
     data = _llm_req([user_msg], system, model, tools, max_tokens, temperature)
     if not data:
         data = _llm_req_fallback([user_msg], system, model, tools, max_tokens, temperature)
     if not data:
         return {}
     
-    choice = data.get('choices', [{}])[0]
-    msg = choice.get('message', {})
-    content = msg.get('content', '')
-    tool_calls_raw = msg.get('tool_calls', [])
+    elapsed_ms = (time.time() - t0) * 1000
+    if worker_name and worker_name in TEAM_STATS._workers:
+        usage = data.get('usage', {})
+        inp = usage.get('prompt_tokens', 0) or usage.get('input_tokens', 0)
+        out = usage.get('completion_tokens', 0) or usage.get('output_tokens', 0)
+        TEAM_STATS.record_llm_call(worker_name, inp, out, elapsed_ms)
     
     # 标准化 tool_calls
     tool_calls = []
@@ -712,7 +717,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, r
                 messages.append({'role': 'user', 'content': '开始工作。'})
         
         user_msg = messages[-1]
-        resp = _llm_request(user_msg, system, tools=active_tools, max_tokens=8192, temperature=0.15)
+        resp = _llm_request(user_msg, system, tools=active_tools, max_tokens=8192, temperature=0.15, worker_name=worker_name)
         
         if not resp:
             return 'LLM_ERROR'
@@ -790,6 +795,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, r
                 messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
                 continue
             
+            TEAM_STATS.record_tool_call(worker_name)
             result = _worker_execute_tool(name, args, role_name=role_name, task_id=task_id, worker_name=worker_name, base_path=base_path)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
             
@@ -1513,6 +1519,7 @@ def worker_loop(worker_name, role_name):
             current.status = 'review'
             save_task(current)
             print(f'  [{worker_name}] 📤 提交审查: {current.title}')
+            TEAM_STATS.record_status(worker_name, 'submitted')
             messages = [{'role': 'user', 'content': f'{worker_name} 就绪'}]
         else:
             # 认领新任务 — 只认领匹配自己角色的任务（加锁避免双抢）
@@ -1556,6 +1563,7 @@ def worker_loop(worker_name, role_name):
                 messages = [{'role': 'user', 'content': f'新任务: {t.title}\n描述: {t.description}{skill_context}\n\n请开始工作。先用 bash 查看项目状态，然后按任务要求处理，最后自查提交。'}]
                 print(f'  [{worker_name}] ✅ 认领: {t.title}' +
                       (f' [{t.skill_name}]' if hasattr(t, 'skill_name') and t.skill_name else ''))
+                TEAM_STATS.register_worker(worker_name, role_name, t.id)
             else:
                 time.sleep(2)
         time.sleep(1)
@@ -1728,6 +1736,9 @@ task_type 只能是：
                     changelog_path = append_to_changelog(task, audit_result)
                     
                     task.status = 'completed'
+                    # 统计
+                    if task.assigned_to:
+                        TEAM_STATS.record_status(task.assigned_to, 'completed')
                     task.spec_score = audit_result['spec']['score']
                     task.quality_score = audit_result['quality']['score']
                     task.security_score = audit_result['security']['score']
@@ -1746,6 +1757,8 @@ task_type 只能是：
                     task.rework_count += 1
                     if task.rework_count >= task.max_rework:
                         task.status = 'failed'
+                        if task.assigned_to:
+                            TEAM_STATS.record_status(task.assigned_to, 'failed')
                         task.audit_feedback = f'❌ 退回 {task.rework_count} 次终止'
                         task.audit_report = audit_result['report_path']
                         task.updated_at = datetime.now().isoformat()
@@ -1761,6 +1774,8 @@ task_type 只能是：
                     else:
                         # 退回，附上结构化问题
                         task.status = 'rework'
+                        if task.assigned_to:
+                            TEAM_STATS.record_rework(task.assigned_to)
                         task.spec_score = audit_result['spec']['score']
                         task.quality_score = audit_result['quality']['score']
                         task.security_score = audit_result['security']['score']
@@ -1839,8 +1854,16 @@ task_type 只能是：
                 stalled = 0
         time.sleep(2)
     
+    # 生成统计报告
+    snap = TEAM_STATS.snapshot(round_num=round_num, goal=goal)
+    TEAM_STATS.save_snapshot(snap)
+    stats_report = TEAM_STATS.format_report(snap)
+    stats_path = REPORTS_DIR / f'stats_{int(time.time())}.md'
+    stats_path.write_text(stats_report)
+    
     print(f'\n  ⚠️ 最大轮数 ({max_rounds})')
     print(f'  完成: {completed}/{total}')
+    print(f'  [统计] 📊 报告: {stats_path}')
 
 # ══════════════════════════════════════════════════════════
 # CLI
