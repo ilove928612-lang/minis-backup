@@ -23,6 +23,7 @@ from datetime import datetime
 # 导入最终审计引擎与权限模块
 from loop_engine import run_loop as final_audit, Tethers
 from team_permissions import check_bash_permission, check_tool_permission
+from team_mutation_log import MutationLog
 
 BASE = Path('/var/minis')
 CYCLE = BASE / 'skills' / 'cycle-agent'
@@ -186,6 +187,7 @@ class MessageBus:
         return msgs
 
 BUS = MessageBus()
+MUTATION_LOG = MutationLog(CYCLE / '.team' / 'mutation_log.json')
 TASK_LOCK = threading.Lock()
 
 # ══════════════════════════════════════════════════════════
@@ -447,13 +449,14 @@ WORKER_TOOLS = [
     },
 ]
 
-def _worker_execute_tool(name, args, role_name='coder'):
+def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=''):
     """Worker 执行工具并返回结果字符串。bash 先过权限系统。"""
     try:
         if name == 'bash':
             cmd = args.get('command', '')
             decision = check_bash_permission(role_name, cmd)
             if not decision.allowed:
+                MUTATION_LOG.record_denied(worker_name, role_name, task_id, 'bash', cmd[:100], decision.reason)
                 return f'Permission denied: {decision.reason}'
             r = subprocess.run(cmd, shell=True, cwd=str(CYCLE),
                               capture_output=True, text=True, timeout=120)
@@ -466,22 +469,31 @@ def _worker_execute_tool(name, args, role_name='coder'):
         elif name == 'write_file':
             tool_decision = check_tool_permission(role_name, name, args)
             if not tool_decision.allowed:
+                MUTATION_LOG.record_denied(worker_name, role_name, task_id, name, args.get('path', '?'), tool_decision.reason)
                 return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
             if not p.is_absolute(): p = CYCLE / p
+            content_before = p.read_text(encoding='utf-8') if p.exists() else ''
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(args['content'])
+            MUTATION_LOG.record(worker_name, role_name, task_id, name, str(p),
+                              content_before=content_before, content_after=args['content'])
             return f'Wrote {len(args["content"])} bytes'
         elif name == 'edit_file':
             tool_decision = check_tool_permission(role_name, name, args)
             if not tool_decision.allowed:
+                MUTATION_LOG.record_denied(worker_name, role_name, task_id, name, args.get('path', '?'), tool_decision.reason)
                 return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
             if not p.is_absolute(): p = CYCLE / p
             text = p.read_text()
             if args['old_text'] not in text:
                 return 'Error: text not found'
+            content_before = text
             p.write_text(text.replace(args['old_text'], args['new_text'], 1))
+            content_after = p.read_text(encoding='utf-8')
+            MUTATION_LOG.record(worker_name, role_name, task_id, name, str(p),
+                              content_before=content_before, content_after=content_after)
             return f'Edited {args["path"]}'
         elif name == 'glob':
             import glob as g
@@ -495,7 +507,7 @@ def _worker_execute_tool(name, args, role_name='coder'):
 # Worker 核心循环（带真实工具调用）
 # ══════════════════════════════════════════════════════════
 
-def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, role_name='coder'):
+def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, role_name='coder', task_id=''):
     """Worker 工具循环 — 防探索循环 + 自动提交"""
     active_tools = tools if tools is not None else WORKER_TOOLS
     cmd_history: list[str] = []  # 去重用
@@ -599,7 +611,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, r
                 messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
                 continue
             
-            result = _worker_execute_tool(name, args, role_name=role_name)
+            result = _worker_execute_tool(name, args, role_name=role_name, task_id=task_id, worker_name=worker_name)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
             
             messages.append({
@@ -1258,7 +1270,7 @@ def worker_loop(worker_name, role_name):
                 print(f'  [{worker_name}] ⚡ 快速完成: {current.title} -> {result[:120]}')
             else:
                 # 非机械任务使用角色感知工具循环
-                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools, role_name=role_name)
+                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools, role_name=role_name, task_id=current.id)
             
             # 提交前收集证据
             evidence_parts = []
