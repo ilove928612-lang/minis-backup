@@ -2011,6 +2011,13 @@ def start_team(goal, rounds=20):
                     else:
                         print(f'  [收尾] ⚠️ {task.title}: 未通过审计 ({audit_result["total_score"]}/100)')
     
+    # 生成仪表盘
+    try:
+        import subprocess
+        subprocess.run([sys.executable, str(CYCLE / 'gen_dashboard.py')], timeout=10)
+    except Exception:
+        pass
+    
     print('\n  结束。')
 
 if __name__ == '__main__':

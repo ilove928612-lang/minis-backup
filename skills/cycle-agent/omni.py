@@ -26,7 +26,8 @@ Omni-Agent CLI — 统一入口
   omni dev <命令> [参数]
   omni run-loop <目标>
   omni team <目标> [--rounds N]
-  omni team-dashboard          - 启动团队引擎实时面板
+  omni team-dashboard          - 生成团队引擎数据面板 (点开即用)
+  omni gen-dashboard           - 同上
   omni dashboard               - 生成能力总览 HTML
   omni shell
   omni help [命令]
@@ -3699,13 +3700,11 @@ def dispatch(cmd, args):
         subprocess.run([sys.executable, str(ROOT / 'team_engine.py'), *args])
     elif cmd == 'team-dashboard':
         import subprocess
-        p = subprocess.Popen([sys.executable, str(ROOT / 'team_dashboard.py')])
-        import time, webbrowser; time.sleep(1)
-        port = 8765
-        print(f'📊 面板已启动: http://localhost:{port}')
-        print(f'   按 Ctrl+C 停止')
+        p = subprocess.Popen([sys.executable, str(ROOT / 'gen_dashboard.py')])
         try: p.wait()
         except KeyboardInterrupt: p.terminate()
+    elif cmd == 'gen-dashboard':
+        subprocess.run([sys.executable, str(ROOT / 'gen_dashboard.py')])
         return True
     elif cmd == 'doctor':
         subprocess.run([sys.executable, str(ROOT / 'dev.py'), 'check'])
