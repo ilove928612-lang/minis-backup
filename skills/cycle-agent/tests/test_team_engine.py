@@ -97,6 +97,17 @@ class TeamEngineCoreTests(unittest.TestCase):
         result = team_engine._worker_execute_tool("bash", {"command": "printf ok"})
         self.assertEqual(result, "ok")
 
+    def test_quick_execute_info_count_task(self):
+        task = team_engine.create_task("统计 dev.py 行数", "统计 dev.py 文件行数", role="coder", task_type="info")
+        result = team_engine.quick_execute_task(task, "coder")
+        self.assertIn("完成", result)
+        self.assertIn("Python校验", result)
+
+    def test_quick_execute_unmatched_returns_empty(self):
+        task = team_engine.create_task("实现复杂新功能", "需要修改多个模块", role="coder", task_type="code")
+        result = team_engine.quick_execute_task(task, "coder")
+        self.assertEqual(result, "")
+
 
 if __name__ == "__main__":
     unittest.main()

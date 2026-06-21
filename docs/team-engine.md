@@ -58,6 +58,16 @@ security -> coder-a: auth.py 第45行可能存在 SQL 注入
 reviewer -> coder-b: 这里职责边界不对
 ```
 
+## 快速执行路径
+
+常见机械任务不走 LLM 探索循环，直接用确定性工具完成：
+
+- 行数/统计：`wc -l` + Python 双校验
+- ruff/lint：`ruff check --fix` + `ruff check` + unittest
+- 测试：`python3 -m unittest discover -s tests -q`
+- 安全审计：`bandit -r`
+- 只读审查：`git diff --stat` + `ruff check`
+
 ## 防探索循环
 
 - 连续重复命令自动跳过。

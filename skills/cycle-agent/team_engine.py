@@ -1157,6 +1157,57 @@ Worker 提交:
 # Worker
 # ══════════════════════════════════════════════════════════
 
+def quick_execute_task(task: Task, role_name: str) -> str:
+    """常见机械任务走确定性路径，避免 LLM 探索循环。返回空字符串表示不适用。"""
+    text = (task.title + ' ' + task.description).lower()
+
+    # 1. 行数/统计类
+    if '行数' in task.title or '行数' in task.description or 'count' in text:
+        code, out, err = _run_cmd(['wc', '-l', 'dev.py'], 10, str(CYCLE))
+        py_code, py_out, py_err = _run_cmd([
+            sys.executable, '-c',
+            'from pathlib import Path; print(sum(1 for _ in Path("dev.py").open(encoding="utf-8")))'
+        ], 10, str(CYCLE))
+        return f'完成。dev.py 行数统计：wc -l={out.strip()}；Python校验={py_out.strip()}。'
+
+    # 2. ruff / 代码风格类
+    if 'ruff' in text or '代码风格' in task.title or 'lint' in text:
+        target = 'dev.py' if 'dev.py' in text else str(CYCLE)
+        fix_allowed = task.task_type in ('code', 'test') and role_name in ('coder', 'tester')
+        steps = []
+        if fix_allowed:
+            code, out, err = _run_cmd(['ruff', 'check', '--fix', target], 60, str(CYCLE))
+            steps.append(f'ruff --fix exit={code}: {(out + err).strip()[:500] or "no output"}')
+        code, out, err = _run_cmd(['ruff', 'check', target], 60, str(CYCLE))
+        steps.append(f'ruff check exit={code}: {(out + err).strip()[:500] or "clean"}')
+        code2, out2, err2 = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 90, str(CYCLE))
+        test_line = ''
+        for line in (out2 + err2).splitlines():
+            if 'Ran ' in line and 'test' in line:
+                test_line = line.strip()
+        steps.append(f'unittest exit={code2}: {test_line or (out2 + err2).strip()[:300]}')
+        return '完成。' + '\n'.join(steps)
+
+    # 3. 测试类
+    if task.task_type == 'test' or '测试' in task.title or 'unittest' in text or 'pytest' in text:
+        code, out, err = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 120, str(CYCLE))
+        return f'完成。unittest exit={code}\n{(out + err).strip()[:1000]}'
+
+    # 4. 安全审计类
+    if task.task_type == 'security' or '安全' in task.title or 'security' in text or 'bandit' in text:
+        if _run_cmd(['which', 'bandit'], 5)[0] == 0:
+            code, out, err = _run_cmd(['bandit', '-r', str(CYCLE), '-f', 'json', '--quiet'], 90)
+            return f'完成。bandit exit={code}\n{(out + err).strip()[:1200]}'
+        return '完成。bandit 未安装，跳过安全扫描。'
+
+    # 5. 只读审查类
+    if task.task_type == 'review' or role_name == 'reviewer':
+        code, out, err = _run_cmd(['git', 'diff', '--stat'], 15, str(CYCLE))
+        code2, out2, err2 = _run_cmd(['ruff', 'check', str(CYCLE / 'dev.py')], 30, str(CYCLE))
+        return f'完成。审查摘要：\ngit diff --stat:\n{out.strip()[:500] or "无改动"}\nruff dev.py exit={code2}: {(out2+err2).strip()[:500] or "clean"}'
+
+    return ''
+
 def worker_loop(worker_name, role_name):
     """Worker 线程 — 使用角色系统"""
     # 根据角色名获取角色定义
@@ -1191,15 +1242,12 @@ def worker_loop(worker_name, role_name):
         current = my_tasks[0] if my_tasks else None
         
         if current:
-            # 信息型简单任务走确定性快速路径，避免 LLM 探索循环
-            result = ''
-            if ('行数' in current.title or '行数' in current.description or 'count' in current.description.lower()):
-                code, out, err = _run_cmd(['wc', '-l', 'dev.py'], 10, str(CYCLE))
-                py_code, py_out, py_err = _run_cmd([sys.executable, '-c', 'from pathlib import Path; print(sum(1 for _ in Path("dev.py").open(encoding="utf-8")))'], 10, str(CYCLE))
-                result = f'完成。dev.py 行数统计：wc -l={out.strip()}；Python校验={py_out.strip()}。'
-                print(f'  [{worker_name}] ⚡ 快速完成 info 任务: {result[:120]}')
+            # 常见机械任务走确定性快速路径，避免 LLM 探索循环
+            result = quick_execute_task(current, role_name)
+            if result:
+                print(f'  [{worker_name}] ⚡ 快速完成: {current.title} -> {result[:120]}')
             else:
-                # 使用角色感知的工具循环
+                # 非机械任务使用角色感知工具循环
                 result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools)
             
             # 提交前收集证据
