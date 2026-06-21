@@ -20,8 +20,9 @@ from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
-# 导入最终审计引擎
+# 导入最终审计引擎与权限模块
 from loop_engine import run_loop as final_audit, Tethers
+from team_permissions import check_bash_permission, check_tool_permission
 
 BASE = Path('/var/minis')
 CYCLE = BASE / 'skills' / 'cycle-agent'
@@ -446,11 +447,14 @@ WORKER_TOOLS = [
     },
 ]
 
-def _worker_execute_tool(name, args):
-    """Worker 执行工具并返回结果字符串"""
+def _worker_execute_tool(name, args, role_name='coder'):
+    """Worker 执行工具并返回结果字符串。bash 先过权限系统。"""
     try:
         if name == 'bash':
             cmd = args.get('command', '')
+            decision = check_bash_permission(role_name, cmd)
+            if not decision.allowed:
+                return f'Permission denied: {decision.reason}'
             r = subprocess.run(cmd, shell=True, cwd=str(CYCLE),
                               capture_output=True, text=True, timeout=120)
             out = (r.stdout + r.stderr).strip()
@@ -460,12 +464,18 @@ def _worker_execute_tool(name, args):
             if not p.is_absolute(): p = CYCLE / p
             return p.read_text()[:50000]
         elif name == 'write_file':
+            tool_decision = check_tool_permission(role_name, name, args)
+            if not tool_decision.allowed:
+                return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
             if not p.is_absolute(): p = CYCLE / p
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(args['content'])
             return f'Wrote {len(args["content"])} bytes'
         elif name == 'edit_file':
+            tool_decision = check_tool_permission(role_name, name, args)
+            if not tool_decision.allowed:
+                return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
             if not p.is_absolute(): p = CYCLE / p
             text = p.read_text()
@@ -485,7 +495,7 @@ def _worker_execute_tool(name, args):
 # Worker 核心循环（带真实工具调用）
 # ══════════════════════════════════════════════════════════
 
-def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
+def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, role_name='coder'):
     """Worker 工具循环 — 防探索循环 + 自动提交"""
     active_tools = tools if tools is not None else WORKER_TOOLS
     cmd_history: list[str] = []  # 去重用
@@ -589,7 +599,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None):
                 messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
                 continue
             
-            result = _worker_execute_tool(name, args)
+            result = _worker_execute_tool(name, args, role_name=role_name)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
             
             messages.append({
@@ -1248,7 +1258,7 @@ def worker_loop(worker_name, role_name):
                 print(f'  [{worker_name}] ⚡ 快速完成: {current.title} -> {result[:120]}')
             else:
                 # 非机械任务使用角色感知工具循环
-                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools)
+                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools, role_name=role_name)
             
             # 提交前收集证据
             evidence_parts = []
