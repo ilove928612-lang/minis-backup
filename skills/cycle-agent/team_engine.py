@@ -1572,6 +1572,42 @@ def worker_loop(worker_name, role_name):
 # Orchestrator (主脑) — 自动化多维审核
 # ══════════════════════════════════════════════════════════
 
+# ══════════════════════════════════════════════════════════
+# 自动修复 — 可自动修复的问题先修再退回
+# ══════════════════════════════════════════════════════════
+
+def auto_fix_issues(task: Task, audit_result: dict, base_path: str) -> tuple[bool, list[str]]:
+    """对 auto_fixable 的结构化问题执行自动修复。返回 (fixed_something, [fix_messages])。"""
+    issues = extract_issues(audit_result)
+    auto_issues = [i for i in issues if i.auto_fixable]
+    if not auto_issues:
+        return False, ['无可自动修复的问题']
+    
+    fixes = []
+    for issue in auto_issues:
+        if issue.dimension == 'technical' and 'ruff' in issue.description.lower():
+            target = issue.file or str(base_path)
+            code, out, err = _run_cmd(['ruff', 'check', '--fix', target], 60, str(base_path))
+            fixes.append(f'ruff --fix {target}: exit={code}')
+        if issue.dimension == 'quality' and ('import' in issue.description.lower() or 'format' in issue.description.lower()):
+            code, out, err = _run_cmd(['ruff', 'format', str(base_path)], 60, str(base_path))
+            fixes.append(f'ruff format: exit={code}')
+    
+    if not fixes:
+        return False, [f'auto_fixable 标记 {len(auto_issues)} 个，但无匹配修复器']
+    
+    # 重新审计
+    print(f'  [自动修复] 🔧 修复 {len(auto_issues)} 个问题，再审…')
+    audit_retry = run_full_audit(task)
+    if audit_retry['passed']:
+        # 合并审计结果：取 retry 的通过结果，但保留原始非 auto 问题的记录
+        audit_result.update(audit_retry)
+        return True, fixes + [f'再审通过: {audit_retry["total_score"]}/100']
+    else:
+        # 自动修复不够，保留原始审计结果继续退回
+        return True, fixes + [f'再审 {audit_retry["total_score"]}/100 仍未达标，退回人工修复']
+
+
 def orchestrator_loop(goal, max_rounds=20):
     print()
     print('═' * 56)
@@ -1754,6 +1790,41 @@ task_type 只能是：
                     print(f'  [审核] ✅ 全部通过!')
                     print(f'  [Ship] 🚢 {task.id} 进入 Ship 阶段')
                 else:
+                    # 尝试自动修复
+                    base_path_auto = str(CYCLE)
+                    if task.id in _WORKER_WT.values():
+                        wtp = WORKTREE.get_path(task.id)
+                        if wtp: base_path_auto = str(wtp)
+                    fixed, fix_msgs = auto_fix_issues(task, audit_result, base_path_auto)
+                    if fixed and audit_result.get('passed', False):
+                        # 自动修复+再审通过
+                        if task.id in _WORKER_WT.values():
+                            try:
+                                success, msg = WORKTREE.merge_back(task.id)
+                                if success: print(f'  [合并] ✅ {task.id}: {msg[:80]}')
+                                WORKTREE.discard(task.id)
+                            except Exception as e:
+                                print(f'  [合并] ⚠️ {task.id}: {e}')
+                        ship_report = generate_ship_report(task, audit_result)
+                        changelog_path = append_to_changelog(task, audit_result)
+                        task.status = 'completed'
+                        if task.assigned_to: TEAM_STATS.record_status(task.assigned_to, 'completed')
+                        task.spec_score = audit_result['spec']['score']
+                        task.quality_score = audit_result['quality']['score']
+                        task.security_score = audit_result['security']['score']
+                        task.technical_score = audit_result['technical']['score']
+                        task.audit_feedback = '✅ 自动修复+全部通过'
+                        task.audit_report = audit_result['report_path']
+                        task.updated_at = datetime.now().isoformat()
+                        save_task(task)
+                        completed += 1
+                        BUS.send('orchestrator', msg.get('from_agent',''),
+                                 f'✅ 自动修复! 综合 {audit_result["total_score"]}/100', 'audit_result', task_id)
+                        print(f'  [审核] ✅ 自动修复通过!')
+                        print(f'  [Ship] 🚢 {task.id} 进入 Ship 阶段')
+                        continue
+                    
+                    # 自动修复后仍未通过，进入正常的退回流程
                     task.rework_count += 1
                     if task.rework_count >= task.max_rework:
                         task.status = 'failed'
