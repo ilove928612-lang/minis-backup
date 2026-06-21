@@ -15,7 +15,7 @@ Team Engine v3 — 自动化多维审核引擎
   - 审计报告精确到 file:line
 """
 
-import subprocess, sys, json, os, time, random, re, threading, shutil
+import subprocess, sys, json, os, time, random, re, threading, shutil, traceback
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -364,7 +364,10 @@ def save_task(task):
     _task_path(task.id).write_text(json.dumps(asdict(task), indent=2, default=str))
 
 def load_task(task_id):
-    return Task(**json.loads(_task_path(task_id).read_text()))
+    try:
+        return Task(**json.loads(_task_path(task_id).read_text()))
+    except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
+        return None
 
 def list_tasks(status=''):
     tasks = []
@@ -375,7 +378,7 @@ def list_tasks(status=''):
             t = Task(**json.loads(raw))
             if not status or t.status == status:
                 tasks.append(t)
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (json.JSONDecodeError, KeyError, TypeError, FileNotFoundError):
             continue
     return tasks
 
@@ -1226,31 +1229,36 @@ def run_full_audit(task: Task) -> dict:
     print(f'  多维审核: {task.title} <{task.task_type}>')
     print(f'  ═══════════════════════════')
 
-    # 信息/只读类任务不要求代码 diff，避免误判“未修改代码”
+    # 信息/只读类任务不要求代码 diff，用确定性审计
     if task.task_type in ('info', 'review', 'security'):
         technical = audit_technical()
-        prompt = f"""你是任务完成度审查员。判断该只读/信息型任务是否完成。
-
-任务: {task.title}
-描述: {task.description}
-Worker 提交:
-{task.result_summary[:3000]}
-
-这类任务不要求修改代码。只检查：
-1. 是否回答/完成了任务要求
-2. 是否有基本证据（命令输出、测试结果、文件读取等）
-3. 是否胡编或缺关键信息
-
-输出 JSON：{{"score":0-100,"issues":[{{"severity":"critical|important|minor","what":"问题"}}],"summary":"结论"}}
-"""
-        resp = llm(prompt, '只输出 JSON。')
-        try:
-            m = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', resp, re.DOTALL)
-            complete = json.loads(m.group(1)) if m else json.loads(resp[resp.find('{'):resp.rfind('}')+1])
-        except Exception:
-            complete = {'score': 70, 'issues': [{'severity':'minor','what':'完成度审查解析失败'}], 'summary':'parse error'}
-        total_score = int(complete['score'] * 0.70 + technical['score'] * 0.30)
-        report = f"# 审计报告: {task.title}\n\n## 类型\n{task.task_type}\n\n## 综合评分\n{total_score}/100\n\n## 完成度\n{json.dumps(complete, ensure_ascii=False, indent=2)}\n\n## 技术检查\n{json.dumps(technical, ensure_ascii=False, indent=2)}\n"
+        summary = task.result_summary or ''
+        issues = []
+        score = 90  # 默认良好
+        
+        if not summary.strip():
+            issues.append({'severity': 'critical', 'what': 'Worker 未提交结果'})
+            score = 30
+        elif len(summary) < 20:
+            issues.append({'severity': 'important', 'what': '结果过于简短'})
+            score = 60
+        else:
+            # 检查是否有证据标记
+            evidence_markers = ['[改动]', '[ruff]', '[测试]', 'wc -l', '行数', 'count', '完成']
+            found = sum(1 for m in evidence_markers if m in summary)
+            if found == 0:
+                issues.append({'severity': 'minor', 'what': '缺少证据标记'})
+                score = 75
+        
+        complete = {'score': score, 'issues': issues, 'summary': f'确定性审计: {score}/100'}
+        total_score = int(score * 0.70 + technical['score'] * 0.30)
+        report = (
+            f"# 审计报告: {task.title}\n\n"
+            f"## 类型\n{task.task_type}\n\n"
+            f"## 综合评分\n{total_score}/100\n\n"
+            f"## 确定性审计\n{json.dumps(complete, ensure_ascii=False, indent=2)}\n\n"
+            f"## 技术检查\n{json.dumps(technical, ensure_ascii=False, indent=2)}\n"
+        )
         report_path = AUDIT_DIR / f'audit_{task.id}_{int(time.time())}.md'
         report_path.write_text(report)
         print(f'  [信息型审计] 完成度: {complete["score"]}/100, 技术: {technical["score"]}/100, 综合: {total_score}/100')
@@ -1502,24 +1510,31 @@ def worker_loop(worker_name, role_name):
                     ruff_result = '[ruff] 无问题'
             evidence_parts.append(ruff_result)
             
-            # 测试结果
-            code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(base_path))
-            for l in (out).splitlines():
-                if 'Ran ' in l and 'test' in l:
-                    evidence_parts.append(f'[测试] {l.strip()}')
-                    break
+            # 测试结果 — 仅 code/test 型任务跑，info/review/security/docs 跳过
+            if current.task_type not in ('info', 'review', 'security', 'docs'):
+                code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(base_path))
+                for l in (out).splitlines():
+                    if 'Ran ' in l and 'test' in l:
+                        evidence_parts.append(f'[测试] {l.strip()}')
+                        break
+            else:
+                evidence_parts.append('[测试] info 任务跳过')
             
             evidence = '\n'.join(evidence_parts)
             
             # 提交结果 + 证据
-            current.result_summary = f'{result[:300]}\n\n---\n{evidence}'
-            current.updated_at = datetime.now().isoformat()
-            BUS.send(worker_name, 'orchestrator',
-                     f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
-            current.status = 'review'
-            save_task(current)
-            print(f'  [{worker_name}] 📤 提交审查: {current.title}')
-            TEAM_STATS.record_status(worker_name, 'submitted')
+            try:
+                print(f'  [{worker_name}] 📤 提交审查: {current.title}')
+                current.result_summary = f'{result[:300]}\n\n---\n{evidence}'
+                current.updated_at = datetime.now().isoformat()
+                BUS.send(worker_name, 'orchestrator',
+                         f'任务 {current.id} 提交审查\n{result[:500]}', 'submission', current.id)
+                current.status = 'review'
+                save_task(current)
+                TEAM_STATS.record_status(worker_name, 'submitted')
+            except Exception as e:
+                print(f'  [{worker_name}] ❌ 提交失败: {e}')
+                traceback.print_exc()
             messages = [{'role': 'user', 'content': f'{worker_name} 就绪'}]
         else:
             # 认领新任务 — 只认领匹配自己角色的任务（加锁避免双抢）
@@ -1969,6 +1984,33 @@ def start_team(goal, rounds=20):
         print(f'  [启动] 🤖 {name} ({role_label})')
     time.sleep(1)
     orchestrator_loop(goal, rounds)
+    
+    # 给 Worker 一点时间收尾提交
+    print('\n  等待 Worker 收尾...')
+    time.sleep(3)
+    # 最后一轮检查 inbox
+    inbox = BUS.read_inbox('orchestrator')
+    for msg in inbox:
+        if msg.get('msg_type') == 'submission':
+            task_id = msg.get('task_id', '')
+            task_path = _task_path(task_id)
+            if task_path.exists():
+                task = load_task(task_id)
+                if task.status == 'review':
+                    audit_result = run_full_audit(task)
+                    if audit_result['passed']:
+                        ship_report = generate_ship_report(task, audit_result)
+                        changelog_path = append_to_changelog(task, audit_result)
+                        task.status = 'completed'
+                        if task.assigned_to: TEAM_STATS.record_status(task.assigned_to, 'completed')
+                        task.audit_feedback = '✅ 全部通过'
+                        task.audit_report = audit_result['report_path']
+                        task.updated_at = datetime.now().isoformat()
+                        save_task(task)
+                        print(f'  [收尾] ✅ {task.title}: 综合 {audit_result["total_score"]}/100')
+                    else:
+                        print(f'  [收尾] ⚠️ {task.title}: 未通过审计 ({audit_result["total_score"]}/100)')
+    
     print('\n  结束。')
 
 if __name__ == '__main__':

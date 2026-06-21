@@ -81,6 +81,7 @@ class TeamStatsCollector:
                 pass
 
     def _save(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / 'current.json'
         data = {
             'start_ts': self._start_ts,
@@ -177,6 +178,7 @@ class TeamStatsCollector:
         """保存快照到独立文件。"""
         if snap is None:
             snap = self.snapshot()
+        self.dir.mkdir(parents=True, exist_ok=True)
         path = self.dir / f'snapshot_{int(time.time())}.json'
         path.write_text(json.dumps(asdict(snap), ensure_ascii=False, indent=2))
         return str(path)
