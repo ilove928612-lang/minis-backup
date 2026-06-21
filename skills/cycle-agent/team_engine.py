@@ -142,6 +142,7 @@ class Task:
     role: str = ''              # 推荐角色
     skill_name: str = ''        # 推荐技能
     task_type: str = 'code'     # code|test|review|security|docs|info
+    blocked_by: list[str] | None = None  # 依赖的任务 ID 列表，全部完成后才可认领
     spec_score: int = 0
     quality_score: int = 0
     security_score: int = 0
@@ -216,10 +217,26 @@ def list_tasks(status=''):
             continue
     return tasks
 
-def create_task(title, description, role='', skill_name='', task_type='code'):
+def is_blocked(task: Task) -> tuple[bool, list[str]]:
+    """检查任务是否被阻塞。返回 (blocked, [blocking_ids])。"""
+    if not task.blocked_by:
+        return False, []
+    blocking = []
+    for bid in task.blocked_by:
+        dep_path = TASKS_DIR / f'{bid}.json'
+        if bid == task.id:
+            blocking.append(bid)
+        elif not dep_path.exists():
+            blocking.append(bid)
+        elif load_task(bid).status != 'completed':
+            blocking.append(bid)
+    return bool(blocking), blocking
+
+def create_task(title, description, role='', skill_name='', task_type='code', blocked_by=None):
     task = Task(id=f'task_{int(time.time())}_{random.randint(0,9999):04d}',
                 title=title, description=description, role=role,
                 skill_name=skill_name, task_type=task_type, status='pending',
+                blocked_by=blocked_by if blocked_by else None,
                 created_at=datetime.now().isoformat(), updated_at=datetime.now().isoformat())
     save_task(task)
     return task
@@ -1325,6 +1342,15 @@ def worker_loop(worker_name, role_name):
                 any_pending = [t for t in pending if not t.role] if not my_pending else []
                 any_rework = [t for t in rework if not t.role] if not my_rework else []
                 claimable = my_pending + my_rework + any_pending + any_rework
+                # 过滤被阻塞的任务
+                unblocked = []
+                for ct in claimable:
+                    blocked, blockers = is_blocked(ct)
+                    if blocked:
+                        print(f'  [{worker_name}] ⏳ {ct.id} 等待依赖: {blockers}')
+                    else:
+                        unblocked.append(ct)
+                claimable = unblocked
                 if claimable:
                     t = claimable[0]
                     t.status = 'in_progress'
@@ -1429,9 +1455,18 @@ task_type 只能是：
         }]
     
     task_objs = []
+    prev_code_task = None  # 记录上一个 code 任务，用于自动链接
     for t in tasks:
+        blocked_by = t.get('blocked_by') or t.get('depends_on') or None
         task = create_task(t.get('title', '子任务'), t.get('description', ''),
-                           t.get('role', ''), t.get('skill', ''), t.get('task_type', 'code'))
+                           t.get('role', ''), t.get('skill', ''), t.get('task_type', 'code'),
+                           blocked_by=blocked_by)
+        # 自动链接依赖：test/security/review 依赖最近的 code 任务
+        if not blocked_by and t.get('task_type') in ('test', 'security') and prev_code_task:
+            task.blocked_by = [prev_code_task.id]
+            save_task(task)
+        if t.get('task_type') == 'code':
+            prev_code_task = task
         task_objs.append(task)
         role_str = f' [{t.get("role","")}]' if t.get('role') else ''
         type_str = f' <{t.get("task_type", "code")}>'
