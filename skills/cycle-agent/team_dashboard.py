@@ -15,10 +15,6 @@ PORT = 8765
 
 
 class DashboardHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        # 把静态文件根目录指向 dashboard 目录
-        super().__init__(*args, directory=str(TEAM_DIR / 'dashboard'), **kwargs)
-
     def do_GET(self):
         if self.path == '/api/stats':
             self._json(self._load_stats())
@@ -32,6 +28,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self._json(self._load_issues())
         elif self.path == '/api/overview':
             self._json(self._overview())
+        elif self.path == '/' or self.path == '/index.html':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+            import pathlib
+            html = pathlib.Path(__file__).parent / 'team_dashboard_index.html'
+            if html.exists():
+                self.wfile.write(html.read_bytes())
+            else:
+                self.wfile.write(b'<h1>Dashboard</h1><p>Missing team_dashboard_index.html</p>')
         else:
             super().do_GET()
 
