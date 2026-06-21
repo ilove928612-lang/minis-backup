@@ -1,7 +1,7 @@
 {
-  "total_compressions": 9,
-  "last_compressed": "2026-06-17T07:51:21.070082",
-  "original_total_messages": 513,
+  "total_compressions": 10,
+  "last_compressed": "2026-06-20T16:47:47.073094",
+  "original_total_messages": 463,
   "compressed_total_messages": 3,
   "history": [
     {
@@ -69,6 +69,14 @@
       "level": "full",
       "model": "deepseek-chat",
       "original": 513,
+      "kept": 3,
+      "savings_pct": 99.4
+    },
+    {
+      "time": "2026-06-20T16:47:47.073131",
+      "level": "full",
+      "model": "ark-code-latest",
+      "original": 463,
       "kept": 3,
       "savings_pct": 99.4
     }
