@@ -1,4 +1,4 @@
-# Omni-Agent 文档中心
+# minis 文档中心
 
 > 2026-06-17 | 版本 v1.0 | 基于完整对话分析整理
 
@@ -6,7 +6,7 @@
 
 | 文档 | 简介 |
 |------|------|
-| [📘 架构设计](architecture.md) | Omni-Agent 四层架构、8大能力域、进化引擎 |
+| [📘 架构设计](architecture.md) | minis 四层架构、8大能力域、进化引擎 |
 | [📘 开发工具链](dev-toolchain.md) | dev 命令：统计/测试/检查/清理 |
 | [📘 Cycle-Agent](cycle-agent.md) | 8阶段推理循环、8路并行审查、外部资源整合 |
 | [📗 运维手册](operations.md) | 系统体检、健康检查、自动化备份、故障自愈 |
@@ -24,7 +24,7 @@
 
 ```
 Minis (Android App)
-  ├── OmniCore 路由层
+  ├── minis 路由层
   │   ├── 自感知 → 能力扫描器
   │   ├── 意图路由 → 8大能力域
   │   └── 进化引擎 → 知识图谱

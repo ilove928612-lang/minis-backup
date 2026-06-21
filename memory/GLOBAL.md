@@ -15,7 +15,8 @@
 - 语言: 中文
 
 ## 知识库
-- `/var/minis/shared/knowledge-base/` — 提问对应领域时自动加载
+- `/var/minis/shared/knowledge-base/` — 提问对应领域时运行 `python3 .../kb.py <关键词>` 检索
+- 子域: manhua/programming/design/prompts/trending
 
 ## 开发安全铁律
 - **不直接改**：任何功能先在独立模块写好测试，通过后再接入本体

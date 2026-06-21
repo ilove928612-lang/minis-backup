@@ -1,4 +1,4 @@
-# Omni-Agent 架构设计 v2
+# minis 架构设计 v2
 
 > 综合 Claude Code / GSD / Lattice / Ring / Codex 参考实现
 > 2026-06-19

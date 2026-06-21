@@ -62,7 +62,7 @@ python3 kb-retrieve.py add patterns "新问题" "根因+修复方案"
 |------|--------|------|
 | concepts | 2 | 模型路由矩阵、自愈系统设计 |
 | patterns | 2 | 火山引擎400修复、压缩系统重构 |
-| decisions | 1 | Omni-Agent架构决策 |
+| decisions | 1 | minis架构决策 |
 | prompts | 1 (7类) | 创意提示词模板库 |
 | **总计** | **6** | |
 
