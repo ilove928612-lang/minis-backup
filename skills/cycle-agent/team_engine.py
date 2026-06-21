@@ -24,6 +24,7 @@ from datetime import datetime
 from loop_engine import run_loop as final_audit, Tethers
 from team_permissions import check_bash_permission, check_tool_permission
 from team_mutation_log import MutationLog
+from team_worktree import WorktreeManager
 
 BASE = Path('/var/minis')
 CYCLE = BASE / 'skills' / 'cycle-agent'
@@ -189,6 +190,8 @@ class MessageBus:
 
 BUS = MessageBus()
 MUTATION_LOG = MutationLog(CYCLE / '.team' / 'mutation_log.json')
+WORKTREE = WorktreeManager(CYCLE)
+_WORKER_WT: dict[str, str] = {}  # worker_name → task_id (有 worktree 的)
 TASK_LOCK = threading.Lock()
 
 # ══════════════════════════════════════════════════════════
@@ -466,8 +469,10 @@ WORKER_TOOLS = [
     },
 ]
 
-def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=''):
-    """Worker 执行工具并返回结果字符串。bash 先过权限系统。"""
+def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name='', base_path=None):
+    """Worker 执行工具并返回结果字符串。如果指定 worktree 路径则用 worktree。"""
+    if base_path is None:
+        base_path = CYCLE
     try:
         if name == 'bash':
             cmd = args.get('command', '')
@@ -475,13 +480,13 @@ def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=
             if not decision.allowed:
                 MUTATION_LOG.record_denied(worker_name, role_name, task_id, 'bash', cmd[:100], decision.reason)
                 return f'Permission denied: {decision.reason}'
-            r = subprocess.run(cmd, shell=True, cwd=str(CYCLE),
+            r = subprocess.run(cmd, shell=True, cwd=str(base_path),
                               capture_output=True, text=True, timeout=120)
             out = (r.stdout + r.stderr).strip()
             return out[:50000] if out else '(no output)'
         elif name == 'read_file':
             p = Path(args['path'])
-            if not p.is_absolute(): p = CYCLE / p
+            if not p.is_absolute(): p = base_path / p
             return p.read_text()[:50000]
         elif name == 'write_file':
             tool_decision = check_tool_permission(role_name, name, args)
@@ -489,7 +494,7 @@ def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=
                 MUTATION_LOG.record_denied(worker_name, role_name, task_id, name, args.get('path', '?'), tool_decision.reason)
                 return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
-            if not p.is_absolute(): p = CYCLE / p
+            if not p.is_absolute(): p = base_path / p
             content_before = p.read_text(encoding='utf-8') if p.exists() else ''
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(args['content'])
@@ -502,7 +507,7 @@ def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=
                 MUTATION_LOG.record_denied(worker_name, role_name, task_id, name, args.get('path', '?'), tool_decision.reason)
                 return f'Permission denied: {tool_decision.reason}'
             p = Path(args['path'])
-            if not p.is_absolute(): p = CYCLE / p
+            if not p.is_absolute(): p = base_path / p
             text = p.read_text()
             if args['old_text'] not in text:
                 return 'Error: text not found'
@@ -514,7 +519,7 @@ def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=
             return f'Edited {args["path"]}'
         elif name == 'glob':
             import glob as g
-            results = [m for m in g.glob(args['pattern'], root_dir=str(CYCLE))]
+            results = [m for m in g.glob(args['pattern'], root_dir=str(base_path))]
             return '\n'.join(results) if results else '(no matches)'
     except Exception as e:
         return f'Error: {e}'
@@ -524,7 +529,7 @@ def _worker_execute_tool(name, args, role_name='coder', task_id='', worker_name=
 # Worker 核心循环（带真实工具调用）
 # ══════════════════════════════════════════════════════════
 
-def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, role_name='coder', task_id=''):
+def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, role_name='coder', task_id='', base_path=None):
     """Worker 工具循环 — 防探索循环 + 自动提交"""
     active_tools = tools if tools is not None else WORKER_TOOLS
     cmd_history: list[str] = []  # 去重用
@@ -628,7 +633,7 @@ def worker_agent_turn(worker_name, system, messages, max_turns=10, tools=None, r
                 messages.append({'role': 'tool', 'tool_call_id': tc.get('id', f'call_{turn}_{name}'), 'content': result[:8000]})
                 continue
             
-            result = _worker_execute_tool(name, args, role_name=role_name, task_id=task_id, worker_name=worker_name)
+            result = _worker_execute_tool(name, args, role_name=role_name, task_id=task_id, worker_name=worker_name, base_path=base_path)
             print(f'  [{worker_name}] 🔧 {name} {json.dumps(args)[:60]}')
             
             messages.append({
@@ -1196,30 +1201,32 @@ Worker 提交:
 # Worker
 # ══════════════════════════════════════════════════════════
 
-def quick_execute_task(task: Task, role_name: str) -> str:
+def quick_execute_task(task: Task, role_name: str, base_path: Path | None = None) -> str:
     """常见机械任务走确定性路径，避免 LLM 探索循环。返回空字符串表示不适用。"""
+    if base_path is None:
+        base_path = CYCLE
     text = (task.title + ' ' + task.description).lower()
 
     # 1. 行数/统计类
     if '行数' in task.title or '行数' in task.description or 'count' in text:
-        code, out, err = _run_cmd(['wc', '-l', 'dev.py'], 10, str(CYCLE))
+        code, out, err = _run_cmd(['wc', '-l', 'dev.py'], 10, str(base_path))
         py_code, py_out, py_err = _run_cmd([
             sys.executable, '-c',
             'from pathlib import Path; print(sum(1 for _ in Path("dev.py").open(encoding="utf-8")))'
-        ], 10, str(CYCLE))
+        ], 10, str(base_path))
         return f'完成。dev.py 行数统计：wc -l={out.strip()}；Python校验={py_out.strip()}。'
 
     # 2. ruff / 代码风格类
     if 'ruff' in text or '代码风格' in task.title or 'lint' in text:
-        target = 'dev.py' if 'dev.py' in text else str(CYCLE)
+        target = 'dev.py' if 'dev.py' in text else str(base_path)
         fix_allowed = task.task_type in ('code', 'test') and role_name in ('coder', 'tester')
         steps = []
         if fix_allowed:
-            code, out, err = _run_cmd(['ruff', 'check', '--fix', target], 60, str(CYCLE))
+            code, out, err = _run_cmd(['ruff', 'check', '--fix', target], 60, str(base_path))
             steps.append(f'ruff --fix exit={code}: {(out + err).strip()[:500] or "no output"}')
-        code, out, err = _run_cmd(['ruff', 'check', target], 60, str(CYCLE))
+        code, out, err = _run_cmd(['ruff', 'check', target], 60, str(base_path))
         steps.append(f'ruff check exit={code}: {(out + err).strip()[:500] or "clean"}')
-        code2, out2, err2 = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 90, str(CYCLE))
+        code2, out2, err2 = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 90, str(base_path))
         test_line = ''
         for line in (out2 + err2).splitlines():
             if 'Ran ' in line and 'test' in line:
@@ -1229,20 +1236,20 @@ def quick_execute_task(task: Task, role_name: str) -> str:
 
     # 3. 测试类
     if task.task_type == 'test' or '测试' in task.title or 'unittest' in text or 'pytest' in text:
-        code, out, err = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 120, str(CYCLE))
+        code, out, err = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 120, str(base_path))
         return f'完成。unittest exit={code}\n{(out + err).strip()[:1000]}'
 
     # 4. 安全审计类
     if task.task_type == 'security' or '安全' in task.title or 'security' in text or 'bandit' in text:
         if _run_cmd(['which', 'bandit'], 5)[0] == 0:
-            code, out, err = _run_cmd(['bandit', '-r', str(CYCLE), '-f', 'json', '--quiet'], 90)
+            code, out, err = _run_cmd(['bandit', '-r', str(base_path), '-f', 'json', '--quiet'], 90)
             return f'完成。bandit exit={code}\n{(out + err).strip()[:1200]}'
         return '完成。bandit 未安装，跳过安全扫描。'
 
     # 5. 只读审查类
     if task.task_type == 'review' or role_name == 'reviewer':
-        code, out, err = _run_cmd(['git', 'diff', '--stat'], 15, str(CYCLE))
-        code2, out2, err2 = _run_cmd(['ruff', 'check', str(CYCLE / 'dev.py')], 30, str(CYCLE))
+        code, out, err = _run_cmd(['git', 'diff', '--stat'], 15, str(base_path))
+        code2, out2, err2 = _run_cmd(['ruff', 'check', str(base_path / 'dev.py')], 30, str(base_path))
         return f'完成。审查摘要：\ngit diff --stat:\n{out.strip()[:500] or "无改动"}\nruff dev.py exit={code2}: {(out2+err2).strip()[:500] or "clean"}'
 
     return ''
@@ -1259,6 +1266,7 @@ def worker_loop(worker_name, role_name):
     system = get_role_prompt(worker_name, role_info)
     
     messages = [{'role': 'user', 'content': f'{worker_name} 就绪，角色: {role_info["label"]}'}]
+    base_path = str(CYCLE)  # 默认路径，有 worktree 时覆盖
     
     for cycle in range(50):
         # 检查收件箱
@@ -1281,29 +1289,46 @@ def worker_loop(worker_name, role_name):
         current = my_tasks[0] if my_tasks else None
         
         if current:
+            # 初始化 worktree（如果还没创建）
+            if current.id not in _WORKER_WT:
+                try:
+                    wt = WORKTREE.create(current.id)
+                    _WORKER_WT[worker_name] = current.id
+                    base_path = str(wt.worktree_path)
+                    print(f'  [{worker_name}] 🌱 worktree: {base_path}')
+                except RuntimeError as e:
+                    print(f'  [{worker_name}] ⚠️ worktree 创建失败: {e}, 使用主仓库')
+                    base_path = str(CYCLE)
+            else:
+                wt_path = WORKTREE.get_path(current.id)
+                if wt_path:
+                    base_path = str(wt_path)
+                else:
+                    base_path = str(CYCLE)
+            
             # 常见机械任务走确定性快速路径，避免 LLM 探索循环
-            result = quick_execute_task(current, role_name)
+            result = quick_execute_task(current, role_name, base_path=Path(base_path))
             if result:
                 print(f'  [{worker_name}] ⚡ 快速完成: {current.title} -> {result[:120]}')
             else:
                 # 非机械任务使用角色感知工具循环
-                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools, role_name=role_name, task_id=current.id)
+                result = worker_agent_turn(worker_name, system, messages, max_turns=5, tools=tools, role_name=role_name, task_id=current.id, base_path=Path(base_path))
             
             # 提交前收集证据
             evidence_parts = []
             
             # git diff
-            code, out, _ = _run_cmd(['git', 'diff', '--stat'], 10, str(CYCLE))
+            code, out, _ = _run_cmd(['git', 'diff', '--stat'], 10, str(base_path))
             if code == 0 and out.strip():
                 evidence_parts.append(f'[改动] {out.strip()[:500]}')
             
             # ruff — 检查改动的 .py 文件
-            code, out, _ = _run_cmd(['git', 'diff', '--name-only'], 10, str(CYCLE))
+            code, out, _ = _run_cmd(['git', 'diff', '--name-only'], 10, str(base_path))
             changed_files = [l.strip() for l in out.splitlines() if l.strip() and l.endswith('.py')] if out else []
             ruff_result = '[ruff] 无文件改动'
             if changed_files:
                 for f in changed_files[:3]:
-                    code2, out2, _ = _run_cmd(['ruff', 'check', str(CYCLE / f)], 15)
+                    code2, out2, _ = _run_cmd(['ruff', 'check', str(Path(base_path) / f)], 15)
                     if code2 != 0:
                         lines2 = [l for l in out2.splitlines() if l.strip() and ':' in l]
                         if lines2:
@@ -1315,7 +1340,7 @@ def worker_loop(worker_name, role_name):
             evidence_parts.append(ruff_result)
             
             # 测试结果
-            code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(CYCLE))
+            code, out, _ = _run_cmd([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'], 60, str(base_path))
             for l in (out).splitlines():
                 if 'Ran ' in l and 'test' in l:
                     evidence_parts.append(f'[测试] {l.strip()}')
@@ -1531,6 +1556,15 @@ task_type 只能是：
                 audit_result = run_full_audit(task)
                 
                 if audit_result['passed']:
+                    # 合并 worktree（如果有）
+                    if task.id in _WORKER_WT.values():
+                        try:
+                            success, msg = WORKTREE.merge_back(task.id)
+                            if success:
+                                print(f'  [合并] ✅ {task.id}: {msg[:80]}')
+                            WORKTREE.discard(task.id)
+                        except Exception as e:
+                            print(f'  [合并] ⚠️ {task.id}: {e}')
                     task.status = 'completed'
                     task.spec_score = audit_result['spec']['score']
                     task.quality_score = audit_result['quality']['score']
@@ -1553,6 +1587,10 @@ task_type 只能是：
                         task.audit_report = audit_result['report_path']
                         task.updated_at = datetime.now().isoformat()
                         save_task(task)
+                        # 丢弃 worktree
+                        if task.id in _WORKER_WT.values():
+                            try: WORKTREE.discard(task.id)
+                            except Exception: pass
                         failed += 1
                         BUS.send('orchestrator', msg.get('from_agent',''),
                                  f'❌ 退回 {task.rework_count} 次终止', 'audit_result', task_id)
