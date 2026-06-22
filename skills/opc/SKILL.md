@@ -1,30 +1,10 @@
 ---
 name: opc
-version: 0.10.2-minis
-description: "OPC — One Person Company（minis 适配版）。单人全栈团队：构建、审查、分析、头脑风暴。每条路径以独立评估结束。触发: /opc /团队协作/多角色/多人评审"
+version: 0.10.2
+description: "OPC — One Person Company. Digraph-based task pipeline with independent multi-role evaluation. Builds, reviews, analyzes, and brainstorms with specialist agents. Every path ends with evaluation. /opc <task>, /opc -i <task>, /opc <role> [role...]"
 ---
 
-# OPC — One Person Company（minis 适配）
-
-> 基于 [OPC v0.10.2](https://github.com/iamtouchskyer/opc) ⭐170，适配 minis 工具接口。
-
-## 工具映射
-
-| OPC 原版 | minis 对应 |
-|---|---|
-| `Bash <cmd>` | `shell_execute(command=<cmd>)` |
-| `Read <path>` | `file_read(path=<path>)` |
-| `Edit <path>` / `Write <path>` | `file_edit` / `file_write` |
-| `Glob <pattern>` | `shell_execute(command="ls <pattern>")` 或 `find` |
-
-## Harness 路径
-
-OPC 的核心引擎是 Node.js 脚本，路径如下：
-
-```bash
-OPC_HARNESS="/var/minis/skills/opc/bin/opc-harness.mjs"
-alias opc-harness='node "$OPC_HARNESS"'
-```
+# OPC — One Person Company
 
 One principle: **the agent that does the work never evaluates it.**
 
@@ -32,11 +12,11 @@ A full team in a single skill. The digraph engine handles any task — building 
 
 ## Invocation
 
-**Harness path:** The `opc-harness` binary lives at `/var/minis/skills/opc/bin/opc-harness.mjs`.
+**Harness path:** The `opc-harness` binary lives at `bin/opc-harness.mjs` relative to this skill's install directory. Resolve it once at session start:
 ```bash
-alias opc-harness='node /var/minis/skills/opc/bin/opc-harness.mjs'
+OPC_HARNESS="$HOME/.claude/skills/opc/bin/opc-harness.mjs"
 ```
-All `opc-harness` references below mean `node /var/minis/skills/opc/bin/opc-harness.mjs`. Set this alias at session start.
+All `opc-harness` references below mean `node "$OPC_HARNESS"`. Set this as a shell variable and reuse it throughout the session.
 
 ```
 /opc <task>              # auto mode — infer flow and roles from the task

@@ -3,14 +3,6 @@ name: skill-creator
 description: Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.
 ---
 
-# Skill Creator（minis 适配）
-
-> 基于 [Anthropic 官方技能库](https://github.com/anthropics/skills) ⭐153K。
-
-⚠️ **minis 环境**: 本技能中的 `Bash`/`Read`/`Edit`/`Write`/`Glob` 对应 minis 的 `shell_execute`/`file_read`/`file_edit`/`file_write`/`shell_execute + find`。创建 skill 时注意使用 minis 工具名。
-
----
-
 # Skill Creator
 
 A skill for creating new skills and iteratively improving them.
