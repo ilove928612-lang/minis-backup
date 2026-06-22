@@ -33,7 +33,7 @@ CHECKLISTS = {
         ('Mock 使用', 'grep -ciE "mock|patch|MagicMock|AsyncMock" {path} 2>/dev/null', '≥ 0'),
     ],
     'security': [
-        ('bandit 扫描', 'bandit -r {path} -f json --quiet 2>/dev/null; echo "ok"', '通过'),
+        ('bandit 扫描', 'bandit -r {path} -f json --quiet 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get(\'results\',[])))"', '≤ 0'),
         ('硬编码密钥', 'grep -ciE "(api_key|api_secret|password|token).{16,}" {path} 2>/dev/null', '≤ 0'),
         ('eval/exec', 'grep -ciE "eval[(]|exec[(]|compile[(]|__import__" {path} 2>/dev/null', '≤ 0'),
     ],
@@ -52,7 +52,7 @@ def run_check(name, cmd_template, path, expected):
     if not cmd_template:
         return None, f'需要人工检查: {expected}'
     
-    cmd = cmd_template.format(path=path)
+    cmd = cmd_template.replace('{path}', str(path))
     try:
         r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
         output = (r.stdout + r.stderr).strip()[:200]
@@ -65,10 +65,12 @@ def run_check(name, cmd_template, path, expected):
             threshold = int(expected[2:].strip())
             actual = int(output.strip() or '0')
             return actual >= threshold, f'{actual} (≥{threshold})'
-        # 分号分隔的两种检查
+        # 分号分隔的两种检查 — 验证结果一致
         if ';' in cmd:
             parts = output.split('\n')
-            return len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit(), output[:100]
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                return parts[0] == parts[1], f'try={parts[0]} except={parts[1]} {"✅配对" if parts[0]==parts[1] else "❌不配对"}'
+            return False, output[:100]
         # 关键词匹配
         if 'PASSED' in expected:
             return 'passed' in output.lower() or 'ok' in output.lower(), output[:100]
