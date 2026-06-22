@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "description": "Starter template — replace this string.",
+  "meta": {
+    "provides": ["my-capability@1"],
+    "compatibleCapabilities": []
+  }
+}
