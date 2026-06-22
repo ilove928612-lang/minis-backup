@@ -55,11 +55,13 @@ memory_write content="## 踩坑: <问题描述>\n- 原因: ...\n- 解决: ..."
 
 | 你想做什么 | 用 minis 的什么 |
 |---|---|
-| 列计划 | `file_write` 写 plan.md |
+| 列计划 | `plan_gate.py init/add/done` |
 | 改代码 | `file_edit` / `file_write` |
-| 运行命令 | `shell_execute` |
+| 运行命令 | `error_recovery.py safe <命令>`（超时保护） |
+| 失败重试 | `error_recovery.py retry <命令> --max 3` |
 | 查文件 | `file_read` |
 | 审查代码 | `review-bot` (审查机器人 skill) |
+| 确认全部完成 | `plan_gate.py check`（强制检查） |
 | 记踩坑 | `memory_write` |
 | 查历史 | `memory_get` |
 | 搜知识库 | `python3 /var/minis/shared/knowledge-base/kb.py <关键词>` |
