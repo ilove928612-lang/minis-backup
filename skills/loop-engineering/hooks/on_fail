@@ -1,0 +1,4 @@
+#!/bin/sh
+# Loop Runner Hook: on_fail
+# 环境变量: ITEM_ID, ITEM_DESC, ROUND, MAX_ROUNDS, PASSED, FAILED, TOTAL, ALL_PASS
+echo "[on_fail] Round $ROUND — $ITEM_ID"

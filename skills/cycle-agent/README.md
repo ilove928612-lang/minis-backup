@@ -67,7 +67,7 @@ skills/cycle-agent/
 ├── tool.py              # 12 系统工具
 ├── healthcheck.py       # 体检
 ├── capability-scanner.py
-├── kb-retrieve.py       # 知识检索
+├── kb_retrieve.py       # 知识检索
 ├── build-index.py       # 索引构建
 ├── hooks/               # 事件钩子系统
 │   ├── hooks.json

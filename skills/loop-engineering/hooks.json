@@ -1,0 +1,10 @@
+{
+  "pre_run": "echo '[pre_run] starting $total items, max $max_rounds rounds'",
+  "pre_round": "echo '[pre_round] round $round/$max_rounds passed=$passed failed=$failed'",
+  "pre_verify": "echo '[pre_verify] checking $item_id'",
+  "post_verify": "echo '[post_verify] $item_id result=$item_output'",
+  "on_pass": "echo '[on_pass] ✅ $item_id'",
+  "on_fail": "echo '[on_fail] ❌ $item_id: $item_output'",
+  "post_round": "echo '[post_round] round $round done passed=$passed failed=$failed'",
+  "post_run": "echo '[post_run] done: $total items, passed=$passed, failed=$failed'"
+}

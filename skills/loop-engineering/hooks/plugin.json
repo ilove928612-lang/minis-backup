@@ -1,0 +1,74 @@
+{
+  "displayName": "Loop Engineering",
+  "name": "loop-engineering",
+  "version": "2.0.0",
+  "author": "minis",
+  "description": "L1 Loop Engineering — Intent Recognition, Risk Tier Classification, Persistent Evidence Tracking, Edit-Command Review, Hook Echo Protection for Minis",
+  "hooks": {
+    "UserPromptSubmit": {
+      "script": "scripts/on_user_prompt.js",
+      "purpose": "Extract intent + classify risk tier (0/1/2) + strip hook echo from prompt"
+    },
+    "PreToolUse": {
+      "script": "scripts/on_pre_tool.js",
+      "purpose": "Track file read/write operations, inject evidence state summary"
+    },
+    "PostToolUse": {
+      "script": "scripts/on_post_tool.js",
+      "purpose": "Verify tool outcomes (success/failure), detect file-modifying shell commands"
+    },
+    "SessionStart": {
+      "script": "scripts/on_session_start.js",
+      "purpose": "Restore cached intent + evidence state from previous session, handle onboarding"
+    },
+    "SessionEnd": {
+      "script": "scripts/on_session_end.js",
+      "purpose": "Flush audit log, output final session summary"
+    },
+    "Stop": {
+      "script": "scripts/on_stop.js",
+      "purpose": "Emergency-save state on user cancellation"
+    },
+    "SubagentStart": {
+      "script": "scripts/on_subagent_start.js",
+      "purpose": "Pass parent intent + boundary to sub-agent"
+    },
+    "SubagentStop": {
+      "script": "scripts/on_subagent_stop.js",
+      "purpose": "Record sub-agent completion and output summary"
+    },
+    "PreCompact": {
+      "script": "scripts/on_pre_compact.js",
+      "purpose": "Preserve state before conversation compaction"
+    },
+    "PostCompact": {
+      "script": "scripts/on_post_compact.js",
+      "purpose": "Restore intent + boundary after compaction"
+    }
+  },
+  "events": [
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "SessionStart",
+    "SessionEnd",
+    "Stop",
+    "SubagentStart",
+    "SubagentStop",
+    "PreCompact",
+    "PostCompact"
+  ],
+  "architecture": {
+    "entry": "multi-script (10 Node entrypoints + 1 Python CLI)",
+    "persistence": "JSON state file (<cache_dir>/evidence.json) — survives across ephemeral processes",
+    "tier_system": "3-tier risk classification (0: trivial, 1: standard, 2: high-risk)",
+    "echo_protection": "Two-pass regex strips hook echo blocks from incoming prompts",
+    "edit_detection": "v2-style regex detects file-modifying shell commands for post-hoc review"
+  },
+  "test_suite": {
+    "file": "scripts/test_hooks.js",
+    "total": 53,
+    "persistence": "scripts/test_persistence.js (15 tests)",
+    "run": "node scripts/test_hooks.js && node scripts/test_persistence.js"
+  }
+}

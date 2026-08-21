@@ -1,6 +1,6 @@
 {
   "description": "Omni-Agent hook system — event-driven security and workflow guards",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "hooks": {
     "SessionStart": [
       {
@@ -38,6 +38,14 @@
         "command": "python3 ${HOOKS_ROOT}/handlers/userpromptsubmit.py",
         "timeout": 10,
         "rules_dir": "${HOOKS_ROOT}/rules/"
+      },
+      {
+        "name": "vloop-check",
+        "description": "Check if vloop should be triggered based on prompt content",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-dsh/hooks/vloop_check.sh",
+        "timeout": 3,
+        "auto_trigger": true
       }
     ],
     "Stop": [

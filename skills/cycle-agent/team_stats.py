@@ -11,7 +11,6 @@ TeamStats — 团队引擎成本与耗时统计
 - 重做次数
 """
 
-from __future__ import annotations
 
 import json
 import time

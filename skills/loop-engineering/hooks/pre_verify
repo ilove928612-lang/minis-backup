@@ -1,0 +1,4 @@
+#!/bin/sh
+# Loop Runner Hook: pre_verify
+# 环境变量: ITEM_ID, ITEM_DESC, ROUND, MAX_ROUNDS, PASSED, FAILED, TOTAL, ALL_PASS
+echo "[pre_verify] Round $ROUND — $ITEM_ID"

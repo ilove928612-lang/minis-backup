@@ -11,12 +11,9 @@ MutationLog — 团队引擎写入审计
 - 责任链可追溯
 """
 
-from __future__ import annotations
 
 import datetime
 import json
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any
 
