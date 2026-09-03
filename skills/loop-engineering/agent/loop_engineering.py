@@ -16,6 +16,7 @@ Or import individual functions:
     from agent.loop_engineering import extract_intent, enforce_intent, EvidenceTracker
 """
 
+from __future__ import annotations
 
 from typing import Any, Optional
 
@@ -25,7 +26,6 @@ from .intent_layer import (
     inject_into_system_prompt,
     should_activate,
     enforce_intent,
-    classify_intent,
 )
 from .action_pattern import (
     detect_action_type,
@@ -80,10 +80,6 @@ class LoopEngineering:
     def enforce_intent(self, intent: str, tool_calls: list[dict]) -> Optional[str]:
         """Check if tool calls deviate from intent. Returns correction or None."""
         return enforce_intent(intent, tool_calls)
-
-    def classify_intent(self, text: str) -> dict:
-        """Classify user intent with risk tier, confidence, and tags."""
-        return classify_intent(text)
 
     # ---- Action Pattern ----
 
@@ -154,7 +150,6 @@ __all__ = [
     "inject_into_system_prompt",
     "should_activate",
     "enforce_intent",
-    "classify_intent",
     # Action Pattern
     "detect_action_type",
     "get_guidance",

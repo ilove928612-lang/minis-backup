@@ -1,0 +1,43 @@
+# vloop-minis — three-style-loop DSH 插件配置
+#
+# 集成方式: 通过 cordis.patch.yml 插入到 DSH profile
+# 触发方式: 
+#   1. 手动: /vloop run, /vloop setup 等
+#   2. 自动: 用户消息包含关键词时自动提示
+
+- id: vloop-minis
+  name: 'vloop-minis'
+  path: '/var/minis/skills/vloop-minis'
+  config:
+    # 自动触发配置
+    auto_trigger:
+      enabled: true
+      keywords:
+        - "vloop"
+        - "loop.*run"
+        - "迭代.*执行"
+        - "自动.*循环"
+        - "无人.*值守"
+        - "three.layer"
+      mode: "suggest"  # suggest | auto | disabled
+    
+    # Hooks 配置
+    hooks:
+      pre_run: "/var/minis/skills/vloop-minis/hooks/pre_run"
+      pre_round: "/var/minis/skills/vloop-minis/hooks/pre_round"
+      post_round: "/var/minis/skills/vloop-minis/hooks/post_round"
+      post_run: "/var/minis/skills/vloop-minis/hooks/post_run"
+    
+    # 命令映射
+    commands:
+      - "/vloop"
+      - "/vloop setup"
+      - "/vloop run"
+      - "/vloop status"
+      - "/vloop resume"
+      - "/vloop cancel"
+    
+    # 状态文件
+    state_dir: ".vloop"
+    config_file: ".vloop/loop.json"
+    state_file: ".vloop/state.json"

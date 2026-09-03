@@ -1,0 +1,67 @@
+{
+  "name": "three-layer-loop",
+  "version": "1.0.0",
+  "description": "L1 Loop Engineering - Intent Recognition, Evidence Tracking, Parallel Routing",
+  "author": "work-fisher",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/three_layer_loop.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/three_layer_loop.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/three_layer_loop.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/evidence_tracker.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/three_layer_loop.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "postToolUse": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/evidence_tracker.py",
+    "preToolUse": "D:/yinai/python310/python.exe H:/OCC-Claude/grok-hooks/bin/three_layer_loop.py"
+  }
+}

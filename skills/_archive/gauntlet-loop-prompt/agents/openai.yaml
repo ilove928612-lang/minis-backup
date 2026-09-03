@@ -1,0 +1,4 @@
+interface:
+  display_name: "Gauntlet Loop 提示词助手"
+  short_description: "用普通语言确认环境、目标与标杆，生成明确分工的循环提示词"
+  default_prompt: "使用 $write-gauntlet-loop-prompt 先问我是否在 WorkBuddy 运行，协助我确认目标与质量标杆，然后只生成明确 Lead、Builder 子智能体和 Critic 子智能体的提示词。"

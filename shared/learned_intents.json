@@ -1,0 +1,45 @@
+{
+  "optimize": {
+    "intent": "optimize",
+    "examples": [
+      "帮我优化这段代码的性能",
+      "优化数据库查询"
+    ],
+    "count": 2,
+    "confidence": 0.85,
+    "last_seen": "2026-09-04T01:53:27.444355",
+    "suggested_skill": "review-bot"
+  },
+  "write": {
+    "intent": "write",
+    "examples": [
+      "写一个HTTP服务器",
+      "写一个API"
+    ],
+    "count": 2,
+    "confidence": 0.8,
+    "last_seen": "2026-09-04T01:53:27.444373",
+    "suggested_skill": "web-artifacts-builder"
+  },
+  "debug": {
+    "intent": "debug",
+    "examples": [
+      "debug这段代码的bug",
+      "排查超时问题"
+    ],
+    "count": 2,
+    "confidence": 0.82,
+    "last_seen": "2026-09-04T01:53:27.444375",
+    "suggested_skill": "cycle-agent"
+  },
+  "design": {
+    "intent": "design",
+    "examples": [
+      "设计一个dashboard UI"
+    ],
+    "count": 1,
+    "confidence": 0.75,
+    "last_seen": "2026-09-04T01:53:27.444378",
+    "suggested_skill": "frontend-design"
+  }
+}

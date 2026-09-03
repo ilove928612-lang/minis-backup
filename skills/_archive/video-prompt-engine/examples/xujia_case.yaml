@@ -1,0 +1,48 @@
+task_goal: |
+  生成一条15秒、16:9、古风短剧视频：许家家主在正堂怒斥许风，许风倒地流血，最后怒视主母。
+
+model_channel: Agnes
+mode_hint: auto
+aspect_ratio: 16:9
+duration_seconds: 15
+
+scene_description: |
+  幽暗许家正堂，烛火摇曳，古风木质室内，阴森压抑，始终不切换场景。
+
+character_refs:
+  - name: 许家家主
+    source: 图1
+    constraints: |
+      主位、威严、坐姿稳定、怒目圆睁、压迫感强。
+  - name: 许风
+    source: 图2
+    constraints: |
+      倒地、受伤、嘴角流血、脸有掌印、倔强不屈。
+  - name: 主母
+    source: 图3
+    constraints: |
+      冷漠、克制、旁观者、不要抢动作。
+
+story_beats:
+  - 0-3秒：全景建立，家主高居主位，许风狼狈倒地。
+  - 3-6秒：家主近景怒视，压迫感增强。
+  - 6-9秒：家主拍桌，情绪爆发。
+  - 9-12秒：许风受伤反应，眼神倔强。
+  - 12-15秒：许风怒视主母，对峙收束。
+
+priority_order:
+  - character_consistency
+  - identity_correctness
+  - scene_stability
+  - camera_stability
+  - motion_style
+
+motion_intensity: subtle
+
+negative_constraints:
+  - 不要换脸
+  - 不要额外角色
+  - 不要杂技感
+  - 不要镜头乱晃
+  - 不要现代元素
+  - 不要字幕水印

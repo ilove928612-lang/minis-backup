@@ -1,0 +1,21 @@
+#!/bin/bash
+# pre_run hook — 循环开始前
+# 环境变量: VLOOP_PROJECT, VLOOP_MAX_ITERATIONS, VLOOP_MAX_ROUNDS
+
+echo ">>> [vloop-minis] pre_run hook 触发"
+echo ">>> 项目: ${VLOOP_PROJECT:-未知}"
+echo ">>> 最大迭代: ${VLOOP_MAX_ITERATIONS:-30}"
+
+# 创建 .vloop 目录
+mkdir -p .vloop/runs
+mkdir -p .vloop/baseline
+
+# 记录开始时间
+echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > .vloop/.started_at
+
+# 如果已有 state.json，重置计数器
+if [ -f ".vloop/state.json" ]; then
+    jq '.iteration = 0 | .round = 0 | .phase = "implement"' .vloop/state.json > .vloop/state.json.tmp && mv .vloop/state.json.tmp .vloop/state.json
+fi
+
+echo ">>> pre_run 完成"

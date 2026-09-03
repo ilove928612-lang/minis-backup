@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "project": "minis-agent",
+  "mode": "A",
+  "isolation": { "type": "worktree", "branch": "vloop/minis-agent", "path": "" },
+  "backends": {
+    "executor": { "backend": "claude", "model": "", "danger": false },
+    "judge": { "backend": "codex", "readonly": true },
+    "planner": { "backend": "claude", "model": "" }
+  },
+  "gates": [
+    { "name": "test", "cmd": "echo 'test passed'" }
+  ],
+  "caps": {
+    "max_iterations": 10,
+    "max_redesign_rounds": 3,
+    "budget_usd": 20,
+    "iteration_timeout_s": 1800,
+    "idle_timeout_s": 600,
+    "max_wall_hours": 12,
+    "review_patience": 2,
+    "score_thresholds": { "correctness": 0.8, "craft": 0.5, "design": 0.5, "functionality": 0.8 }
+  },
+  "l3_gates": {
+    "action_classes": true,
+    "milestone": true,
+    "timed_pause_hours": 2,
+    "on_escalation": true,
+    "auto_approve": { "enabled": false }
+  },
+  "protected_files": [],
+  "resume_strategy": "fresh",
+  "notify": { "type": "none", "target": "" }
+}

@@ -1,0 +1,43 @@
+task_goal: |
+  生成一条15秒古风短剧视频
+
+model_channel: Agnes
+mode_hint: auto
+aspect_ratio: 16:9
+duration_seconds: 15
+
+scene_description: |
+  幽暗许家正堂，烛火摇曳，木质室内，压抑阴森。
+
+character_refs:
+  - name: 角色A
+    source: 图1
+    constraints: |
+      脸、发型、服饰气质稳定
+  - name: 角色B
+    source: 图2
+    constraints: |
+      脸、发型、服饰气质稳定
+
+story_beats:
+  - 0-3秒：建立场景与角色关系
+  - 3-6秒：角色A近景情绪
+  - 6-9秒：动作爆点
+  - 9-12秒：角色B反应
+  - 12-15秒：对峙收束
+
+priority_order:
+  - character_consistency
+  - identity_correctness
+  - scene_stability
+  - camera_stability
+  - motion_style
+
+motion_intensity: subtle
+
+negative_constraints:
+  - 不要换脸
+  - 不要额外角色
+  - 不要杂技感
+  - 不要现代元素
+  - 不要字幕水印

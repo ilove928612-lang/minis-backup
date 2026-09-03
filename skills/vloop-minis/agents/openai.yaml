@@ -1,0 +1,5 @@
+interface:
+  display_name: "vloop"
+  short_description: "Three-layer gated loop: plan-execute, judge-accept, human review"
+# No policy block: implicit (model) invocation stays allowed — vloop is
+# model-invoked by design (the SKILL.md description carries the triggers).

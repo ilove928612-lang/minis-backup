@@ -1,0 +1,69 @@
+{
+  "displayName": "Three-Layer Loop Engineering",
+  "description": "L1 Loop Engineering - Intent Recognition, Evidence Tracking, Parallel Routing for Codex",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "Stop": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "PostCompact": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "SubagentStop": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "PreCompact": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "SubagentStart": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "command": "C:\\Windows\\System32\\cmd.exe /c \"D:\\yinai\\python314\\python.exe C:\\Users\\Administrator\\.codex\\plugins\\three-layer-loop\\.codex-plugin\\scripts\\three-layer-loop.py\"",
+        "type": "command"
+      }
+    ]
+  },
+  "version": "1.0.0",
+  "name": "three-layer-loop",
+  "author": "work-fisher"
+}

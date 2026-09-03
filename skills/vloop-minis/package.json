@@ -1,0 +1,7 @@
+{
+  "name": "vloop-minis",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {".": "./lib/index.js"}
+}

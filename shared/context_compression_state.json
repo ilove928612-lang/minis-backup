@@ -1,20 +1,26 @@
 {
-  "total_compressions": 10,
-  "last_compressed": "2026-06-20T16:47:47.073094",
-  "original_total_messages": 463,
-  "compressed_total_messages": 3,
+  "total_compressions": 11,
+  "last_compressed": "2026-08-29T13:13:08",
+  "original_total_messages": 40,
+  "compressed_total_messages": 21,
   "history": [
     {
       "time": "2026-06-13T16:07:16.416657",
       "original": 49,
       "compressed": 6,
-      "savings_percent": 87.8
+      "savings_pct": 87.8,
+      "version": "legacy-v1",
+      "old_summarized": 43,
+      "recent_kept": 6
     },
     {
       "time": "2026-06-13T16:14:55.345439",
       "original": 53,
       "compressed": 6,
-      "savings_percent": 88.7
+      "savings_pct": 88.7,
+      "version": "legacy-v1",
+      "old_summarized": 47,
+      "recent_kept": 6
     },
     {
       "time": "2026-06-17T05:15:47.533780",
@@ -22,7 +28,10 @@
       "model": "所有模型尝试失败",
       "original": 71,
       "compressed": 14,
-      "savings_pct": 80.3
+      "savings_pct": 80.3,
+      "version": "legacy-v1",
+      "old_summarized": 57,
+      "recent_kept": 14
     },
     {
       "time": "2026-06-17T05:16:18.829852",
@@ -30,7 +39,10 @@
       "model": "deepseek-v4-flash",
       "original": 51,
       "compressed": 13,
-      "savings_pct": 74.5
+      "savings_pct": 74.5,
+      "version": "legacy-v1",
+      "old_summarized": 38,
+      "recent_kept": 13
     },
     {
       "time": "2026-06-17T05:17:30.437283",
@@ -38,47 +50,78 @@
       "model": "deepseek-v4-flash",
       "original": 55,
       "compressed": 13,
-      "savings_pct": 76.4
+      "savings_pct": 76.4,
+      "version": "legacy-v1",
+      "old_summarized": 42,
+      "recent_kept": 13
     },
     {
       "time": "2026-06-17T06:01:50.925831",
       "level": "light",
       "model": "deepseek-v4-flash",
       "original": 17,
-      "kept": 10,
-      "savings_pct": 41.2
+      "savings_pct": 41.2,
+      "version": "legacy-v1",
+      "old_summarized": 7,
+      "recent_kept": 10,
+      "compressed": 10
     },
     {
       "time": "2026-06-17T06:04:00.150480",
       "level": "light",
       "model": "deepseek-chat",
       "original": 17,
-      "kept": 10,
-      "savings_pct": 41.2
+      "savings_pct": 41.2,
+      "version": "legacy-v1",
+      "old_summarized": 7,
+      "recent_kept": 10,
+      "compressed": 10
     },
     {
       "time": "2026-06-17T07:40:13.526063",
       "level": "light",
       "model": "deepseek-chat",
       "original": 17,
-      "kept": 10,
-      "savings_pct": 41.2
+      "savings_pct": 41.2,
+      "version": "legacy-v1",
+      "old_summarized": 7,
+      "recent_kept": 10,
+      "compressed": 10
     },
     {
       "time": "2026-06-17T07:51:21.070098",
       "level": "full",
       "model": "deepseek-chat",
       "original": 513,
-      "kept": 3,
-      "savings_pct": 99.4
+      "savings_pct": 99.4,
+      "version": "legacy-v1",
+      "old_summarized": 510,
+      "recent_kept": 3,
+      "compressed": 3
     },
     {
       "time": "2026-06-20T16:47:47.073131",
       "level": "full",
       "model": "ark-code-latest",
       "original": 463,
-      "kept": 3,
-      "savings_pct": 99.4
+      "savings_pct": 99.4,
+      "version": "legacy-v1",
+      "old_summarized": 460,
+      "recent_kept": 3,
+      "compressed": 3
+    },
+    {
+      "time": "2026-08-29T13:13:08",
+      "original": 40,
+      "compressed": 21,
+      "old_summarized": 20,
+      "recent_kept": 20,
+      "savings_pct": 39.7,
+      "model": "sensenova-6.7-flash-lite@senseNova",
+      "version": "v2-fix-20260829"
     }
-  ]
+  ],
+  "last_savings_pct": 39.7,
+  "version": "v2-fix-20260829",
+  "schema_note": "history 字段: time, original, compressed, old_summarized, recent_kept, savings_pct, model, version"
 }

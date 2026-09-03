@@ -1,0 +1,7 @@
+#!/bin/bash
+# post_round hook — 每轮结束后
+echo ">>> vloop-minis: post_round hook — Round $round done"
+echo ">>> all_pass: $all_pass"
+
+# 记录轮次结束
+echo "[$(date -u '+%H:%M:%S')] Round $round ended (all_pass=$all_pass)" >> .vloop/.rounds.log

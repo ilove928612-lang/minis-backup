@@ -1,0 +1,17 @@
+===== 2026-08-29T13:16:30+08:00 run start =====
+-- check --
+{
+  "ok": true,
+  "message_count": 15,
+  "total_chars": 254,
+  "needs_compress": false,
+  "msg_threshold": 30,
+  "char_threshold": 8000,
+  "keeper_recent": 20,
+  "keeper_min": 10,
+  "last_compressed": "2026-08-29T13:13:08"
+}
+-- run --
+{"ts": "2026-08-29T13:16:30", "event": "info", "level": "info", "message": "below threshold (15 msgs, 254 chars), skip. Use --force to override."}
+===== run end =====
+

@@ -7,8 +7,10 @@ for the first API call of a turn when the model plans to use tools. It is NOT
 persisted to session history.
 """
 
+from __future__ import annotations
 
 import re
+from typing import Optional
 
 
 # Guidance text for different action types
@@ -43,19 +45,12 @@ _ACTION_GUIDANCE = {
 def detect_action_type(tool_names: list[str]) -> str:
     """Classify the primary action type from a list of tool names.
 
-    Supports both low-level tool names (write_file, terminal, read_file)
-    and high-level abstract names (edit, write, run, search, read).
+    Returns one of: 'edit_write', 'run_command', 'search_find', 'general'
     """
-    edit_tools = {"write_file", "patch", "browser_type", "browser_click",
-                  "edit", "write", "create", "delete", "move", "rename",
-                  "add", "remove", "update", "modify", "edit_write",
-                  "file_edit", "file_write"}
-    run_tools = {"terminal", "execute_code", "browser_press", "browser_scroll",
-                 "run", "execute", "build", "deploy", "start", "stop",
-                 "restart", "install", "shell", "execute_run"}
+    edit_tools = {"write_file", "patch", "browser_type", "browser_click"}
+    run_tools = {"terminal", "execute_code", "browser_press", "browser_scroll"}
     search_tools = {"read_file", "search_files", "web_search", "web_extract",
-                    "session_search", "browser_snapshot", "read", "search",
-                    "find", "grep", "look"}
+                    "session_search", "browser_snapshot"}
 
     name_set = set(tool_names)
     if name_set & edit_tools:

@@ -1,0 +1,1 @@
+为符合Android11应用下载存储规范，新版快爆将游戏和应用下载目录迁移至/Android/data/com.xmcy.hykb/files/HYKB/bazaar目录下，若在本目录未查询到相关下载文件，可前往新目录查询。

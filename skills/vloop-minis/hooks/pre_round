@@ -1,0 +1,7 @@
+#!/bin/bash
+# pre_round hook — 每轮开始前
+echo ">>> vloop-minis: pre_round hook — Round $round/$max_rounds"
+echo ">>> 已通过: $passed, 失败: $failed"
+
+# 记录轮次
+echo "[$(date -u '+%H:%M:%S')] Round $round started" >> .vloop/.rounds.log

@@ -1,0 +1,28 @@
+{
+  "name": "vloop-minis",
+  "version": "1.0.0",
+  "description": "Three-style-loop (vloop) integration for DSH with hooks",
+  "author": "ilove928612-lang",
+  "license": "MIT",
+  "type": "skill",
+  "entry": "vloop.sh",
+  "hooks": {
+    "pre_run": "hooks/pre_run",
+    "pre_round": "hooks/pre_round",
+    "post_round": "hooks/post_round",
+    "post_run": "hooks/post_run"
+  },
+  "commands": [
+    "/vloop",
+    "/vloop setup",
+    "/vloop run",
+    "/vloop status",
+    "/vloop resume",
+    "/vloop cancel"
+  ],
+  "dependencies": {
+    "jq": ">=1.6",
+    "python3": ">=3.8",
+    "git": ">=2.0"
+  }
+}

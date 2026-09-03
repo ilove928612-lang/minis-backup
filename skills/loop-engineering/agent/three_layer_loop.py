@@ -13,6 +13,7 @@ All three layers feed into `layers` in the result dict, so the caller
 dead "success: true" signal.
 """
 
+from __future__ import annotations
 
 import logging
 from typing import Any, Optional
@@ -28,57 +29,25 @@ logger = logging.getLogger(__name__)
 # Every skill name is one Hermes ships with; verify before adding.
 # `action` is the LoopEngineering ACT action_type the router falls back to
 # when no specific skill applies.
+# ponytail: M1 fix — old skill names (debug/build/deploy/security/test/write/search)
+# pointed at non-existent skills. Updated to real Hermes skill names.
 _ROUTES: list[dict[str, Any]] = [
-    {"keywords": ("loop", "迭代", "打磨", "gauntlet", "循环", "replan", "重新规划",
-                  "完善", "改进", "修正", "修补"),
-     "skill": "loop-engineering", "action": "edit_write"},
-    {"keywords": ("install", "安装", "装上", "拉取", "clone"),
-     "skill": "install", "action": "run_command"},
-    {"keywords": ("fix", "bug", "error", "报错", "异常", "崩溃", "段错误", "修复", "修好", "改正",
-                  "debug", "调试", "诊断", "排查", "定位", "trace", "堆栈"),
-     "skill": "debug", "action": "edit_write"},
-    {"keywords": ("build", "compile", "构建", "编译", "打包"),
-     "skill": "build", "action": "run_command"},
-    {"keywords": ("deploy", "deploying", "部署", "上线", "发布", "release", "publish"),
-     "skill": "deploy", "action": "run_command"},
-    {"keywords": ("security", "安全", "audit", "审计", "漏洞", "泄露", "sensitive"),
-     "skill": "security", "action": "search_find"},
-    {"keywords": ("test", "测试", "跑测试", "单测", "集成测试"),
-     "skill": "test", "action": "run_command"},
-    {"keywords": ("search", "查找", "搜索", "搜", "找", "find"),
-     "skill": "search", "action": "search_find"},
-    {"keywords": ("analyze", "分析", "review", "审查", "审核", "检查", "check"),
-     "skill": "review", "action": "search_find"},
-    {"keywords": ("document", "文档", "docs", "说明", "说明文档"),
-     "skill": "document", "action": "write"},
-    {"keywords": ("update", "更新", "升级", "upgrade", "patch"),
-     "skill": "update", "action": "edit_write"},
-    {"keywords": ("optimize", "优化", "improve", "改善", "better", "加速", "提速"),
-     "skill": "optimize", "action": "edit_write"},
-    {"keywords": ("refactor", "重构", "重构成", "拆成"),
-     "skill": "refactor", "action": "edit_write"},
-    {"keywords": ("edit", "修改", "改动", "变更", "改", "调整"),
-     "skill": "edit", "action": "edit_write"},
-    {"keywords": ("看", "看看", "查看", "读", "阅读", "显示", "show", "看一", "看下"),
-     "skill": "read", "action": "search_find"},
-    {"keywords": ("delete", "删除", "移除", "remove", "rmdir", "rm"),
-     "skill": "delete", "action": "run_command"},
-    {"keywords": ("move", "移动", "重命名", "rename", "mv", "剪切"),
-     "skill": "move", "action": "run_command"},
-    {"keywords": ("copy", "复制", "cp", "拷贝"),
-     "skill": "copy", "action": "run_command"},
-    {"keywords": ("diff", "比较", "对比", "差异", "差别"),
-     "skill": "diff", "action": "search_find"},
-    {"keywords": ("config", "配置", "设置", "settings", "configure", "环境配置"),
-     "skill": "config", "action": "edit_write"},
-    {"keywords": ("write", "写", "生成", "创建", "新建", "实现", "implement", "搞", "弄", "做", "开发"),
-     "skill": "write", "action": "edit_write"},
-    {"keywords": ("compress", "压缩", "收敛", "摘要", "总结", "提炼"),
-     "skill": "compress", "action": "edit_write"},
-    {"keywords": ("复刻", "一比一", "还原", "仿制", "重制", "像素级", "ui", "UI", "界面", "原型", "replicate", "pixel"),
-     "skill": "frontend-design", "action": "edit_write"},
-    {"keywords": ("启动", "开始", "跑", "运行", "执行", "打开", "打开界面"),
-     "skill": "run", "action": "run_command"},
+    {"keywords": ("fix", "bug", "error", "修复", "修好", "改正"),
+     "skill": "debugging", "action": "edit_write"},
+    {"keywords": ("debug", "debugging", "调试", "诊断", "排查"),
+     "skill": "debugging", "action": "edit_write"},
+    {"keywords": ("build", "compile", "构建", "编译"),
+     "skill": None, "action": "run_command"},
+    {"keywords": ("deploy", "deploying", "部署", "上线"),
+     "skill": None, "action": "run_command"},
+    {"keywords": ("security", "audit", "安全", "审计"),
+     "skill": None, "action": "search_find"},
+    {"keywords": ("test", "测试"),
+     "skill": None, "action": "run_command"},
+    {"keywords": ("write", "生成", "创建", "新建"),
+     "skill": None, "action": "edit_write"},
+    {"keywords": ("search", "查找", "搜索"),
+     "skill": "anysearch", "action": "search_find"},
 ]
 
 
@@ -95,8 +64,6 @@ class ThreeLayerLoop:
                 api_call_count: int = 0) -> dict[str, Any]:
         """Run the three-layer loop and return a structured result.
 
-        Each call to execute() starts a fresh turn (auto-calls new_turn).
-
         Returns a dict with:
             success: bool
             intent: str or None
@@ -107,8 +74,6 @@ class ThreeLayerLoop:
                             parallel_safe, can_parallel, classified_calls}
             error: str or None
         """
-        # Auto new-turn at start of each execute call
-        self.new_turn()
         if not user_message or not user_message.strip():
             return {
                 "success": True,
@@ -117,11 +82,10 @@ class ThreeLayerLoop:
                 "error": None,
             }
 
+        tool_calls = tool_calls or []
+
         # ── Layer 1: Intent ─────────────────────────────────────────
         intent_text = extract_intent(user_message)
-        if intent_text is None:
-            # Degrade gracefully: use raw message as fallback intent
-            intent_text = user_message.strip()[:150]
         has_tools = bool(tool_calls)
 
         correction: Optional[str] = None
@@ -131,7 +95,7 @@ class ThreeLayerLoop:
         tool_names = [
             tc.get("function", {}).get("name", "")
             if isinstance(tc, dict) else str(tc)
-            for tc in (tool_calls or [])
+            for tc in tool_calls
         ]
         action_type = self.le.detect_action_type(tool_names) if has_tools else "general"
         act_guidance = self.le.get_guidance(action_type) if has_tools else ""
@@ -188,8 +152,8 @@ class ThreeLayerLoop:
                     "matched_route": matched_route,
                     "skill": skill_name,
                     "action": fallback_action,
-                    "keywords": (
-                        matched_route.get("keywords") if matched_route else []
+"keywords": (
+                        list(matched_route.get("keywords")) if matched_route else []
                     ),
                 },
                 "execution": {

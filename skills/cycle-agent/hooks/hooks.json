@@ -43,7 +43,7 @@
         "name": "vloop-check",
         "description": "Check if vloop should be triggered based on prompt content",
         "type": "command",
-        "command": "bash /var/minis/skills/vloop-dsh/hooks/vloop_check.sh",
+        "command": "bash /var/minis/skills/vloop-minis/hooks/vloop_check.sh",
         "timeout": 3,
         "auto_trigger": true
       }

@@ -1,0 +1,37 @@
+{
+  "provider": "agnes",
+  "media_type": "image",
+  "model": "agnes-image-2.1-flash",
+  "created_at": 1783427498,
+  "request": {
+    "model": "agnes-image-2.1-flash",
+    "prompt": "an elegant ancient chinese wooden hall with candlelight, cinematic atmosphere, traditional architecture, realistic film still",
+    "size": "1024x1024",
+    "quality": "standard",
+    "n": 1
+  },
+  "result": {
+    "created": 1783427485,
+    "background": null,
+    "data": [
+      {
+        "b64_json": null,
+        "revised_prompt": null,
+        "url": "https://platform-outputs.agnes-ai.space/images/t2i/01a7221c60eb4c9b9a979c8063bde16f.png"
+      }
+    ],
+    "output_format": null,
+    "quality": null,
+    "size": null,
+    "usage": {
+      "total_tokens": 0,
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0
+    }
+  },
+  "local_path": "/var/minis/attachments/agnes_image_result.png"
+}

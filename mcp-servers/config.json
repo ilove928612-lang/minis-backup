@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "mxai": {
+      "url": "https://mcp.mxai.cn/sse",
+      "headers": {
+        "Authorization": "nb_91fc930b7d3b0adf457438ba5c47a1b4482bc02223bdb8f83def019a51d66da9"
+      }
+    }
+  }
+}

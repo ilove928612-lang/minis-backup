@@ -16,6 +16,7 @@ Key concepts:
 - Termination: when no unverified + no unsupported claims = done
 """
 
+from __future__ import annotations
 
 import hashlib
 import json
@@ -99,23 +100,12 @@ class EvidenceTracker:
         )
         self._last_content_hashes[path] = content_hash
 
-        # A read of this path also verifies any pending write of the same path
-        to_clear = [s for s in self.unverified if s.endswith(":" + path)]
-        for s in to_clear:
-            del self.unverified[s]
-
     def record_write(self, tool_name: str, path: str, success: bool = True) -> None:
-        """Record a write operation, invalidating all reads of the same path.
-
-        When success=True, the write is self-verified by the tool result —
-        does NOT add to unverified.
-        When success=False, the write remains unverified (needs re-attempt).
-        """
+        """Record a write operation, invalidating all reads of the same path."""
         paths_to_remove = []
         for sig, entry in list(self.verified.items()):
             sig_path = sig.split(":", 1)[-1] if ":" in sig else sig
-            # Use exact path match to avoid substring false positives
-            if sig_path == path:
+            if sig_path == path or sig_path.endswith(path) or path.endswith(sig_path):
                 paths_to_remove.append(sig)
 
         for sig in paths_to_remove:
@@ -123,18 +113,16 @@ class EvidenceTracker:
             sig_path = sig.split(":", 1)[-1] if ":" in sig else sig
             self.stale_reads.add(sig_path if sig_path else path)
 
-        # Remove matching unverified entries (exact path match only)
         unverified_to_remove = []
         for sig in self.unverified:
             sig_path = sig.split(":", 1)[-1] if ":" in sig else sig
-            if sig_path == path:
+            if sig_path == path or sig_path.endswith(path) or path.endswith(sig_path):
                 unverified_to_remove.append(sig)
         for sig in unverified_to_remove:
             del self.unverified[sig]
 
         self._last_content_hashes[path] = "__WRITTEN__"
 
-        # Only failed writes need re-verification
         if not success:
             sig = f"{tool_name}:{path}"
             self.unverified[sig] = EvidenceEntry(
@@ -154,19 +142,14 @@ class EvidenceTracker:
         return sorted(self.unverified.keys())
 
     def prune_stale_reads(self, max_entries: int = 200) -> None:
-        """Periodic cleanup of stale reads to prevent memory growth.
-
-        Removes excess entries from the END of a sorted list so we never
-        accidentally discard recently-added paths.
-        """
+        """Periodic cleanup of stale reads to prevent memory growth (every 10 turns)."""
         if len(self.stale_reads) > max_entries:
-            sorted_paths = sorted(self.stale_reads)
-            keep = max_entries // 2
-            excess = len(sorted_paths) - keep
-            if excess > 0:
-                # Remove oldest entries (sorted alphabetically as proxy for age)
-                to_remove = set(sorted_paths[:excess])
-                self.stale_reads.difference_update(to_remove)
+            excess = len(self.stale_reads) - max_entries // 2
+            for _ in range(excess):
+                try:
+                    self.stale_reads.pop()
+                except KeyError:
+                    break
 
     # -----------------------------------------------------------------------
     # Progress Audit operations
@@ -184,7 +167,7 @@ class EvidenceTracker:
         for pattern in _ACTION_VERBS_IN_RESPONSE:
             for m in re.finditer(pattern, final_response):
                 start = m.start()
-                end = min(start + 120, len(final_response))
+                end = min(start + 80, len(final_response))
                 context = final_response[start:end].strip()
                 if context:
                     claims.append((context, start))
@@ -270,34 +253,17 @@ class EvidenceTracker:
         return failed
 
     def has_successful_mutation(self, messages: list[dict], max_recent: int = 10) -> bool:
-        """Check if any mutating tool call succeeded in recent messages.
-
-        Handles both OpenAI-format (role='tool') and FunctionCall-format
-        (role='function') tool results. Checks exit_code/exitCode and
-        success fields with proper JSON parsing.
-        """
+        """Check if any mutating tool call succeeded in recent messages."""
         recent = messages[-max_recent:] if len(messages) > max_recent else messages
         for msg in recent:
-            if not isinstance(msg, dict):
+            if not isinstance(msg, dict) or msg.get("role") != "tool":
                 continue
-            # Support both 'tool' (OpenAI) and 'function' (legacy) roles
-            if msg.get("role") not in ("tool", "function"):
-                continue
-            raw = msg.get("content", "")
-            if not isinstance(raw, str):
-                continue
+            content = (msg.get("content", "") or "").lower()
+            if '"success": true' in content:
+                return True
             try:
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    continue
-                # exit_code or exitCode (camelCase variant)
-                ec = data.get("exit_code")
-                if ec is None:
-                    ec = data.get("exitCode")
-                if ec is not None and ec == 0:
-                    return True
-                # success flag
-                if data.get("success") is True:
+                data = json.loads(content)
+                if isinstance(data, dict) and data.get("exit_code") == 0:
                     return True
             except (json.JSONDecodeError, TypeError):
                 pass
@@ -308,20 +274,21 @@ class EvidenceTracker:
     # -----------------------------------------------------------------------
 
     def termination_check(self) -> tuple[bool, list[str]]:
-        """Check if the loop can safely terminate.
+        """Check if the turn should terminate.
 
-        Returns (can_terminate, remaining_issues).
-
-        Stale reads are informational (a write always invalidates prior reads
-        of that path) — they do NOT block termination. Only unverified entries
-        (failed writes, failed reads) block termination.
+        Returns (should_stop, remaining_issues).
+        Should stop when no unverified + no stale reads remain.
+        Note: a successful write that invalidates prior reads is itself verified
+        by the write result, so stale reads from that path are OK.
         """
         issues = []
+        if self.stale_reads:
+            issues.extend([f"STALE: {p}" for p in self.stale_reads])
         if self.unverified:
             issues.extend([f"UNVERIFIED: {s}" for s in self.unverified.keys()])
 
-        can_terminate = len(issues) == 0
-        return can_terminate, issues
+        should_stop = len(issues) == 0
+        return should_stop, issues
 
     def audit_structured(
         self,

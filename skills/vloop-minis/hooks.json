@@ -1,0 +1,56 @@
+{
+  "description": "vloop-minis hooks — three-style-loop integration for DSH",
+  "version": "1.0.0",
+  "hooks": {
+    "SessionStart": [
+      {
+        "name": "vloop-init",
+        "description": "Initialize vloop state on session start",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-minis/vloop.sh setup",
+        "timeout": 5,
+        "auto_trigger": false
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "name": "vloop-check",
+        "description": "Check if vloop should be triggered based on prompt",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-minis/hooks/vloop_check.sh",
+        "timeout": 3,
+        "auto_trigger": true
+      }
+    ],
+    "PreToolUse": [
+      {
+        "name": "vloop-pre-run",
+        "description": "Trigger vloop pre_run hook",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-minis/hooks/pre_run",
+        "timeout": 5,
+        "auto_trigger": false
+      }
+    ],
+    "PostToolUse": [
+      {
+        "name": "vloop-post-run",
+        "description": "Trigger vloop post_run hook",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-minis/hooks/post_run",
+        "timeout": 5,
+        "auto_trigger": false
+      }
+    ],
+    "Stop": [
+      {
+        "name": "vloop-cleanup",
+        "description": "Cleanup vloop state on stop",
+        "type": "command",
+        "command": "bash /var/minis/skills/vloop-minis/vloop.sh cancel",
+        "timeout": 5,
+        "auto_trigger": false
+      }
+    ]
+  }
+}

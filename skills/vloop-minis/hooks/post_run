@@ -1,0 +1,21 @@
+#!/bin/bash
+# post_run hook — 循环结束后
+# 环境变量: VLOOP_EXIT_CODE, VLOOP_TOTAL_ROUNDS, VLOOP_PASSED, VLOOP_FAILED
+
+echo ">>> [vloop-minis] post_run hook 触发"
+echo ">>> 退出码: ${VLOOP_EXIT_CODE:-0}"
+echo ">>> 总轮次: ${VLOOP_TOTAL_ROUNDS:-0}"
+echo ">>> 通过: ${VLOOP_PASSED:-0}, 失败: ${VLOOP_FAILED:-0}"
+
+# 生成总结
+{
+    echo "## vloop 运行总结"
+    echo ""
+    echo "- **状态**: $([ "${VLOOP_EXIT_CODE}" = "0" ] && echo "完成" || echo "异常退出")"
+    echo "- **总轮次**: ${VLOOP_TOTAL_ROUNDS:-0}"
+    echo "- **通过**: ${VLOOP_PASSED:-0}"
+    echo "- **失败**: ${VLOOP_FAILED:-0}"
+    echo "- **结束时间**: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+} >> .vloop/.summary.md 2>/dev/null || true
+
+echo ">>> post_run 完成"
