@@ -1,0 +1,7 @@
+interface:
+  display_name: "Parallax Web Design"
+  short_description: "Clone sites + build scroll-scrubbed parallax splash pages"
+  default_prompt: "Use parallax-web-design to clone a site, build a parallax splash, or both."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Parallax Splash</title>
+    <link rel="stylesheet" href="./parallax-splash.css" />
+  </head>
+  <body>
+    <section class="splash-sequence" data-frame-count="240">
+      <div class="sequence-background-wrapper">
+        <img class="sequence-poster" src="/assets/poster.webp" alt="" aria-hidden="true" />
+        <canvas class="sequence-canvas" aria-hidden="true"></canvas>
+      </div>
+      <div class="splash-copy-layer">
+        <h1 class="splash-title">Replace this headline.</h1>
+        <p class="splash-support">Replace this supporting line with your own copy.</p>
+      </div>
+      <div class="scroll-indicator" aria-hidden="true">Scroll</div>
+    </section>
+
+    <script type="module" src="./parallax-splash.js"></script>
+  </body>
+</html>

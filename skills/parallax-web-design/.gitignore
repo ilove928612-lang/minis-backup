@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+
+# Build / cache
+.cache/
+node_modules/
+dist/
+build/
+
+# ffmpeg cache (if anyone runs install_ffmpeg.py inside the repo)
+ffmpeg/
+*.tar.xz
+*.zip
